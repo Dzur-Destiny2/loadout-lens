@@ -42,6 +42,8 @@ export interface GuideArmor {
   mods: Tile[];
   energyUsed: number;
   energyCapacity: number;
+  /** Present when a +10 stat mod would not fit with this piece's other mods, so a +5 was picked instead. */
+  statSwap?: { stat: string; tenCost: number; fiveCost: number };
   /** Present when the piece is not fully upgraded. The stats shown already assume it is. */
   upgrade?: { level: number; gain: string; cost?: Cost[] };
 }
@@ -185,6 +187,13 @@ export function buildGuide(
       if (pp.artifice) {
         mods.push({ hash: 0, name: `${STAT_LABEL[pp.artifice]} Forged`, icon: '', done: false, label: 'Artifice', effect: `+3 ${STAT_LABEL[pp.artifice]}. Slot it by hand: the app cannot set artifice mods.` });
       }
+      const energyUsed = mods.reduce((sum, m) => sum + (m.energy ?? 0), 0);
+      let statSwap: GuideArmor['statSwap'];
+      if (pp.statMod?.size === 5) {
+        const cost = (size: 10 | 5, fallback: number) => manifest.items[statModHash(manifest, pp.statMod!.stat, size) ?? 0]?.energyCost ?? fallback;
+        const tenCost = cost(10, 3), fiveCost = cost(5, 1);
+        if (energyUsed - fiveCost + tenCost > piece.energyCapacity) statSwap = { stat: STAT_LABEL[pp.statMod.stat], tenCost, fiveCost };
+      }
       return {
         slot: SLOT_LABEL[pp.slot],
         name: piece.name,
@@ -197,8 +206,9 @@ export function buildGuide(
         where: whereOf(piece.instanceId),
         equipped: piece.location === characterId && piece.equipped,
         mods,
-        energyUsed: mods.reduce((sum, m) => sum + (m.energy ?? 0), 0),
+        energyUsed,
         energyCapacity: piece.energyCapacity,
+        statSwap,
         upgrade:
           piece.upgradeLevel < MASTERWORK_LEVEL
             ? {
