@@ -1,0 +1,14 @@
+.env
+.tokens.json
+.cert/
+node_modules/
+dist/
+*.pem
+.manifest/
+.sessions.json
+.session-key
+# Kept out until checked by hand: it may hold real values (see DEPLOY.md for the settings list).
+.env.example
+# Private notes live in their own private repository.
+private/
+CLAUDE.local.md

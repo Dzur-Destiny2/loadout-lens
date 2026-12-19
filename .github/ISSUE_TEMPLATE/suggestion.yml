@@ -1,0 +1,31 @@
+name: 💡 Suggest an idea
+description: Something that would make Loadout Lens easier or more useful.
+title: "Idea: "
+labels: ["suggestion"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping! Every idea is read by the owner before anything is built.
+        Please do not paste passwords, API keys or anything private.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like it to do?
+      placeholder: "When I check my setup, I'd like it to..."
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would this help?
+      description: What were you trying to do in the game?
+  - type: dropdown
+    id: experience
+    attributes:
+      label: How long have you played Destiny 2?
+      options:
+        - New (less than a month)
+        - Getting there (a few months)
+        - Returning after a break
+        - Veteran

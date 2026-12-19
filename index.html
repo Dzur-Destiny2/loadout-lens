@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Loadout Lens</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <h1>Loadout Lens</h1>
+      <div id="user"></div>
+    </header>
+    <div id="banner" hidden></div>
+    <main id="app"><p class="muted">Loading…</p></main>
+    <footer class="credits">
+      <p><a id="suggest" class="suggest" target="_blank" rel="noopener" hidden>💡 Suggest an idea or report a problem</a></p>
+      <details>
+        <summary>Credits and thanks</summary>
+        <ul>
+          <li><strong>Bungie</strong>: the <a href="https://github.com/Bungie-net/api" target="_blank" rel="noopener">Destiny 2 API</a>, game data and every item image and description. Destiny 2 content and images © Bungie, Inc.</li>
+          <li><strong>Destiny Item Manager</strong>: shared builds are read through the <a href="https://github.com/DestinyItemManager/dim-api" target="_blank" rel="noopener">DIM API</a>. <a href="https://destinyitemmanager.com" target="_blank" rel="noopener">destinyitemmanager.com</a> · <a href="https://github.com/DestinyItemManager/DIM" target="_blank" rel="noopener">source</a></li>
+          <li><strong>Build creators</strong>: every build belongs to the person who made it. Each build links back to its original dim.gg page.</li>
+          <li><strong>Destiny Data Compendium</strong> by Pip1n: the exact numbers behind perks, mods and mechanics. Linked, never copied. <a href="https://docs.google.com/spreadsheets/d/1WaxvbLx7UoSZaBqdFr1u32F2uWVLo-CJunJB4nlGUE4/edit" target="_blank" rel="noopener">Open the Compendium</a> (support it through the Patreon link on its Landing tab).</li>
+          <li><strong>light.gg</strong>: drop sources and rolls. <a href="https://www.light.gg" target="_blank" rel="noopener">light.gg</a></li>
+          <li><strong>Bungie.org</strong>: the <a href="https://destiny.bungie.org/forum/index.php?id=177949" target="_blank" rel="noopener">community resource list</a> where these tools were found.</li>
+          <li>Built with <a href="https://expressjs.com" target="_blank" rel="noopener">Express</a>, <a href="https://vite.dev" target="_blank" rel="noopener">Vite</a> and <a href="https://www.typescriptlang.org" target="_blank" rel="noopener">TypeScript</a>.</li>
+        </ul>
+      </details>
+      <p>Loadout Lens is a fan-made tool. It is not affiliated with or endorsed by Bungie or Destiny Item Manager.</p>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

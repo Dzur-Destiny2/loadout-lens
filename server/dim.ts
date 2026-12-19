@@ -1,0 +1,153 @@
+import { env } from './env.js';
+import { BUCKET, STAT_KEYS, type Manifest, type StatKey } from './manifest.js';
+
+export const CLASS_NAMES = ['Titan', 'Hunter', 'Warlock'];
+
+export type Slot = 'kinetic' | 'energy' | 'power' | 'helmet' | 'arms' | 'chest' | 'legs' | 'classItem';
+export const ARMOR_SLOTS: Slot[] = ['helmet', 'arms', 'chest', 'legs', 'classItem'];
+export const WEAPON_SLOTS: Slot[] = ['kinetic', 'energy', 'power'];
+export const SLOT_LABEL: Record<Slot, string> = {
+  kinetic: 'Kinetic',
+  energy: 'Energy',
+  power: 'Power',
+  helmet: 'Helmet',
+  arms: 'Arms',
+  chest: 'Chest',
+  legs: 'Legs',
+  classItem: 'Class item',
+};
+export const SLOT_BY_BUCKET: Record<number, Slot> = {
+  [BUCKET.kinetic]: 'kinetic',
+  [BUCKET.energy]: 'energy',
+  [BUCKET.power]: 'power',
+  [BUCKET.helmet]: 'helmet',
+  [BUCKET.arms]: 'arms',
+  [BUCKET.chest]: 'chest',
+  [BUCKET.legs]: 'legs',
+  [BUCKET.classItem]: 'classItem',
+};
+
+const MOD_SLOT: Record<string, Slot | 'general' | 'tuning' | 'artifice'> = {
+  'enhancements.v2_head': 'helmet',
+  'enhancements.v2_arms': 'arms',
+  'enhancements.v2_chest': 'chest',
+  'enhancements.v2_legs': 'legs',
+  'enhancements.v2_class_item': 'classItem',
+  'enhancements.v2_general': 'general',
+};
+
+export interface BuildItem {
+  slot: Slot;
+  hash: number;
+  name: string;
+  icon: string;
+  isExotic: boolean;
+  setHash?: number;
+}
+
+export interface BuildPlug {
+  socketIndex: number;
+  hash: number;
+  name: string;
+  icon: string;
+  kind: string;
+}
+
+export interface BuildMod {
+  hash: number;
+  name: string;
+  icon: string;
+  slot: Slot | 'general' | 'tuning' | 'artifice' | 'other';
+  stats?: Partial<Record<StatKey, number>>;
+  energyCost?: number;
+}
+
+export interface Build {
+  shareId: string;
+  name: string;
+  url: string;
+  classType: number;
+  className: string;
+  weapons: BuildItem[];
+  armor: BuildItem[];
+  subclass?: { hash: number; name: string; plugs: BuildPlug[] };
+  cosmetics: { hash: number; name: string; typeName: string }[];
+  mods: BuildMod[];
+  artifactPerks: { hash: number; name: string; icon: string }[];
+  /** Stat direction implied by the creator's stat and tuning mods: positive = wanted, negative = dumped. */
+  modStatLean: Record<StatKey, number>;
+}
+
+/** Accepts dim.gg/<id>/<name>, app.destinyitemmanager.com/loadouts?loadout=..., or a bare share id. */
+export function parseShareId(link: string): string | null {
+  const text = link.trim();
+  const m = text.match(/dim\.gg\/([a-z0-9]+)/i);
+  if (m) return m[1];
+  if (/^[a-z0-9]{6,10}$/i.test(text)) return text;
+  return null;
+}
+
+export async function fetchBuild(link: string, manifest: Manifest): Promise<Build> {
+  const shareId = parseShareId(link);
+  if (!shareId) throw new Error('That does not look like a dim.gg link. It should look like https://dim.gg/abc1234/Build-Name');
+  if (!env.dimApiKey) throw new Error('DIM_API_KEY is blank in .env, so DIM links cannot be read.');
+
+  const res = await fetch(`https://api.destinyitemmanager.com/loadout_share?shareId=${encodeURIComponent(shareId)}`, {
+    headers: { 'X-API-Key': env.dimApiKey },
+  });
+  if (res.status === 404) throw new Error(`DIM has no shared build with the id "${shareId}". Check the link.`);
+  if (!res.ok) throw new Error(`DIM's API refused the request (HTTP ${res.status}).`);
+  const body = (await res.json()) as { loadout: any; shareUrl?: string };
+  const l = body.loadout;
+
+  const weapons: BuildItem[] = [];
+  const armor: BuildItem[] = [];
+  const cosmetics: Build['cosmetics'] = [];
+  let subclass: Build['subclass'];
+
+  for (const e of [...(l.equipped ?? []), ...(l.unequipped ?? [])]) {
+    const def = manifest.items[e.hash];
+    if (!def) continue;
+    const slot = SLOT_BY_BUCKET[def.bucket];
+    const item = { hash: e.hash, name: def.name, icon: def.icon, isExotic: def.tier === 'Exotic', setHash: def.setHash };
+    if (slot && WEAPON_SLOTS.includes(slot)) weapons.push({ slot, ...item });
+    else if (slot && ARMOR_SLOTS.includes(slot)) armor.push({ slot, ...item });
+    else if (def.itemType === 16) {
+      const plugs: BuildPlug[] = Object.entries<number>(e.socketOverrides ?? {}).map(([idx, h]) => {
+        const p = manifest.items[h];
+        return { socketIndex: Number(idx), hash: h, name: p?.name ?? `Unknown (${h})`, icon: p?.icon ?? '', kind: p?.typeName ?? '' };
+      });
+      subclass = { hash: e.hash, name: def.name, plugs };
+    } else cosmetics.push({ hash: e.hash, name: def.name, typeName: def.typeName });
+  }
+
+  const modStatLean = Object.fromEntries(STAT_KEYS.map((k) => [k, 0])) as Record<StatKey, number>;
+  const mods: BuildMod[] = (l.parameters?.mods ?? []).map((h: number) => {
+    const p = manifest.items[h];
+    const cat = p?.plugCategory ?? '';
+    const slot = MOD_SLOT[cat] ?? (cat.includes('tuning') ? 'tuning' : cat.includes('artifice') ? 'artifice' : 'other');
+    for (const [k, v] of Object.entries(p?.stats ?? {})) modStatLean[k as StatKey] += v ?? 0;
+    return { hash: h, name: p?.name ?? `Unknown (${h})`, icon: p?.icon ?? '', slot, stats: p?.stats, energyCost: p?.energyCost };
+  });
+
+  const artifactPerks = (l.parameters?.artifactUnlocks?.unlockedItemHashes ?? []).map((h: number) => ({
+    hash: h,
+    name: manifest.items[h]?.name ?? `Unknown (${h})`,
+    icon: manifest.items[h]?.icon ?? '',
+  }));
+
+  return {
+    shareId,
+    name: l.name ?? 'Shared build',
+    url: body.shareUrl ?? `https://dim.gg/${shareId}`,
+    classType: l.classType,
+    className: CLASS_NAMES[l.classType] ?? 'Any class',
+    weapons,
+    armor,
+    subclass,
+    cosmetics,
+    mods,
+    artifactPerks,
+    modStatLean,
+  };
+}

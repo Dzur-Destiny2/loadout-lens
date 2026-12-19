@@ -1,0 +1,20 @@
+# Add the "staging" label to a pull request to put that branch on the staging site
+# (the host deploys the "staging" branch). Read the changes before labelling: staging runs them.
+name: Deploy to staging
+on:
+  pull_request:
+    types: [labeled, synchronize]
+permissions:
+  contents: write
+jobs:
+  staging:
+    if: >-
+      contains(github.event.pull_request.labels.*.name, 'staging') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - run: git push --force origin HEAD:refs/heads/staging

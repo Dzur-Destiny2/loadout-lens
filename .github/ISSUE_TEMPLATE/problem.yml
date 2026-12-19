@@ -1,0 +1,28 @@
+name: 🐞 Report a problem
+description: Something is wrong, confusing or broken.
+title: "Problem: "
+labels: ["problem"]
+body:
+  - type: markdown
+    attributes:
+      value: Please do not paste passwords, API keys or anything private.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: input
+    id: build
+    attributes:
+      label: Build link (if any)
+      placeholder: https://dim.gg/...
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      options: ["Follow a build", "Check my setup", "Apply to my character", "Signing in", "Somewhere else"]
