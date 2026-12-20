@@ -155,5 +155,6 @@ export function elementContext(manifest: Manifest, grenadeHash: number | undefin
     weapons: weapons && weapons.length === weaponHashes!.length ? weapons : undefined,
     grenadeStems: grenadeStems(manifest),
     abilities: [...new Set((subclassPlugs ?? []).map((h) => manifest.items[h]?.element).filter((e): e is Element => !!e))],
+    superElement: (subclassPlugs ?? []).map((h) => manifest.items[h]).find((d) => /\.supers$/.test(d?.plugCategory ?? ''))?.element,
   };
 }
