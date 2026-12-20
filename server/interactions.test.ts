@@ -21,6 +21,7 @@ const TEXT: Record<string, { kind: string; text: string; partName?: string }> = 
   'Ascension': { kind: 'Aspect', text: '[Air Move] While airborne, consume your class ability energy to summon your Arc Staff, propelling yourself upward and creating a burst of energy around you that amplifies allies and jolts targets. This ability\'s damage increases with your Class stat when your Class stat is 100 or higher.' },
   'Lightning Surge': { kind: 'Aspect', text: 'While sliding, activate your charged melee ability to blink forward, calling down lightning strikes that jolt targets as you rematerialize. This ability also makes you amplified and grants Bolt Charge.' },
   'Spark of Frequency': { kind: 'Fragment', text: 'Melee hits increase your equipped weapon\'s reload speed and stability for a short duration. While amplified, the effects are increased and you gain increased stacks of Bolt Charge from all sources.' },
+  'Spark of Discharge': { kind: 'Fragment', text: 'Arc weapon final blows have a chance to create an Ionic Trace. Collecting an Ionic Trace grants you a stack of Bolt Charge.' },
 };
 
 /** Parts used by the extra checks below (not confirmed rows; the reader handles them). */
@@ -29,6 +30,8 @@ const OTHER: Record<string, { kind: string; text: string }> = {
   'Ember of Combustion': { kind: 'Fragment', text: 'Final blows with a Solar Super causes targets to ignite and creates a Firesprite.' },
   'Golden Gun: Marksman': { kind: 'Super', text: 'Summon a precision flaming pistol that scorches and disintegrates targets with Solar Light. Your Golden Gun deals massively increased precision damage, overpenetrates targets, and creates Orbs of Power on precision hits. Benefits from being radiant.' },
 };
+OTHER['Spark of Ions'] = { kind: 'Fragment', text: 'Defeating a jolted target or defeating a target with Bolt Charge creates an Ionic Trace.' };
+OTHER['Electrostatic Mind'] = { kind: 'Aspect', text: 'Defeating targets with Arc abilities or defeating jolted or blinded targets creates an Ionic Trace. Collecting an Ionic Trace makes you amplified.' };
 const other = (name: string, i: number): Part => ({ key: `p${i}`, hash: i, name, icon: '', kind: OTHER[name].kind, text: OTHER[name].text, count: 1 });
 
 const part = (name: string, i: number): Part => {
@@ -70,6 +73,12 @@ assert.ok(analyze([part('Spark of Frequency', 1)]).missing.some((m) => m.id === 
 const bleak = analyze([part('Bleak Watcher', 1), other('Echo of Instability', 2)]);
 assert.ok(bleak.parts.every((p) => p.uses.includes('grenade')), 'Bleak Watcher and Echo of Instability both use your grenade');
 assert.ok(!bleak.inactive.length && !bleak.missing.length, 'nothing in a Bleak Watcher + grenade-kill setup is switched off');
+
+// Spark of Discharge makes Ionic Traces from Arc weapon kills; it does not wait on other parts' traces.
+const dis = analyze([part('Spark of Discharge', 1), other('Spark of Ions', 2), other('Electrostatic Mind', 3)]);
+assert.ok(!dis.keywords.find((k) => k.id === 'ionicTrace')!.users.includes('p1'), 'Spark of Discharge is not a user of Ionic Traces');
+assert.ok(dis.keywords.find((k) => k.id === 'ionicTrace')!.makers.includes('p1'), 'Spark of Discharge makes Ionic Traces');
+assert.ok(!dis.loops.some((l) => l.steps.some((s) => s.from === 'ionicTrace' && s.parts.includes('p1'))), 'no loop feeds Ionic Traces into Spark of Discharge');
 
 // What a Super leaves behind still feeds the build, marked as not guaranteed.
 const sup = analyze([other('Golden Gun: Marksman', 1), other('Ember of Combustion', 2), part('Facet of Dawn', 3)]);

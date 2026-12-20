@@ -87,6 +87,14 @@ export const INTERACTIONS: Interaction[] = [
     uses: ['amplified', 'boltCharge'],
     source: 'Jason, 2026.12.20',
   },
+  {
+    name: 'Spark of Discharge',
+    // Arc weapon kills make Ionic Traces, and picking them up gives Bolt Charge. It is a source of
+    // Ionic Traces, not something that waits on another part's traces.
+    makes: ['ionicTrace', 'boltCharge'],
+    uses: ['weapons'],
+    source: 'Jason, 2026.12.20',
+  },
 ];
 
 const byName = new Map(INTERACTIONS.map((i) => [i.name, i]));
