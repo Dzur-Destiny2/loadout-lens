@@ -327,7 +327,6 @@ a.part-chip:hover { border-color: var(--accent); }
 .champs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
 .champ { border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
 .champ.ok { border-color: #3e6b48; }
-.champ.no { border-color: #6b3a3a; }
 .champ-head { margin-bottom: 4px; }
 .tiles.one-col { grid-template-columns: 1fr; }
 

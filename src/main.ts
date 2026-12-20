@@ -594,12 +594,12 @@ function renderCheckup(out: HTMLElement, c: Checkup): void {
 
     h('section', { className: 'card' },
       h('h2', {}, 'Champions'),
-      h('p', { className: 'small muted' }, 'Champions are tough enemies in harder activities that you have to stun with the right weapon. Your artifact perks decide which weapons can stun which champion.'),
+      h('p', { className: 'small muted' }, 'Champions are tough enemies in harder activities that you have to stun. Every weapon has its own built-in champion stun, so you are never left with nothing. Loadout Lens can\'t read which type each weapon stuns yet. Below is the extra help your artifact perks and exotics give.'),
       h('div', { className: 'champs' }, ...c.champions.map((ch) =>
-        h('div', { className: `champ ${ch.covered.length ? 'ok' : 'no'}` },
-          h('div', { className: 'champ-head' }, ch.covered.length ? '✓ ' : '✗ ', h('strong', {}, ch.type)),
+        h('div', { className: `champ ${ch.covered.length ? 'ok' : ''}` },
+          h('div', { className: 'champ-head' }, ch.covered.length ? '✓ ' : '', h('strong', {}, ch.type)),
           ...ch.covered.map((v) => h('div', { className: 'small' }, `${v.what} (${v.via})`)),
-          !ch.covered.length ? h('div', { className: 'small' }, 'Nothing equipped can stun these.') : null,
+          !ch.covered.length ? h('div', { className: 'small muted' }, 'No extra help from your artifact or exotics. Your weapons\' own stuns still work.') : null,
           ...ch.idle.map((i) => h('div', { className: 'small muted' }, `${i.perk} would work with a ${i.needs}.`)),
         ))),
       h('p', { className: 'small muted' }, 'How champions, buffs and debuffs work in detail: ', h('a', { href: c.compendium.mechanics, target: '_blank', rel: 'noopener' }, 'Game Mechanics in the Data Compendium'), '.'),
