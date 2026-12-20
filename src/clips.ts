@@ -13,23 +13,23 @@ export interface TradeClipData { sample?: boolean; slot: string; name: string; i
 /** icon: shown on the new loadout slot (the player's subclass, when we know it). */
 export interface LoadoutClipData { sample?: boolean; icon?: string }
 
-type Key = 'menu' | 'A' | 'B' | 'X' | 'Y' | 'stick' | 'left' | 'right' | 'up';
-type Keys = Record<Key, [glyph: string, name: string]>;
-type St = Record<string, string | number | null>;
-interface Act { to?: string; key?: Key; label?: string; st?: St }
-interface Step { txt: (k: Keys) => string; acts: Act[]; hold?: number }
+export type Key = 'menu' | 'A' | 'B' | 'X' | 'Y' | 'LT' | 'stick' | 'left' | 'right' | 'up' | 'down';
+export type Keys = Record<Key, [glyph: string, name: string]>;
+export type St = Record<string, string | number | null>;
+export interface Act { to?: string; key?: Key; label?: string; st?: St }
+export interface Step { txt: (k: Keys) => string; acts: Act[]; hold?: number }
 /** credit: a source to name and link under the steps (Clarity asks for a link). */
 export interface Clip { title: string; note: string; credit?: { text: string; url: string }; scene: string; base: St; steps: Step[]; render: (q: Q, st: St) => void }
 type Q = <E extends Element = HTMLElement>(sel: string) => E;
 
-const DPAD = { left: ['◀', 'left on the D-pad'], right: ['▶', 'right on the D-pad'], up: ['▲', 'up on the D-pad'] } satisfies Partial<Keys>;
+const DPAD = { left: ['◀', 'left on the D-pad'], right: ['▶', 'right on the D-pad'], up: ['▲', 'up on the D-pad'], down: ['▼', 'down on the D-pad'] } satisfies Partial<Keys>;
 const PADS: Record<'xb' | 'ps', Keys> = {
-  xb: { menu: ['☰', 'Menu'], A: ['A', 'A'], B: ['B', 'B'], X: ['X', 'X'], Y: ['Y', 'Y'], stick: ['L', 'left stick'], ...DPAD },
-  ps: { menu: ['≡', 'Options'], A: ['✕', 'Cross'], B: ['○', 'Circle'], X: ['□', 'Square'], Y: ['△', 'Triangle'], stick: ['L', 'left stick'], ...DPAD },
+  xb: { menu: ['☰', 'Menu'], A: ['A', 'A'], B: ['B', 'B'], X: ['X', 'X'], Y: ['Y', 'Y'], LT: ['LT', 'the left trigger (LT)'], stick: ['L', 'left stick'], ...DPAD },
+  ps: { menu: ['≡', 'Options'], A: ['✕', 'Cross'], B: ['○', 'Circle'], X: ['□', 'Square'], Y: ['△', 'Triangle'], LT: ['L2', 'L2'], stick: ['L', 'left stick'], ...DPAD },
 };
 const PAD_KEY = 'lens-pad';
 
-const esc = (s: string | number) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const esc = (s: string | number) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const sum = (m: ClipMod[]) => m.reduce((n, x) => n + x.energy, 0);
 const modPic = (m: ClipMod) => (m.icon ? `<img src="${esc(m.icon)}" alt="">` : '<i class="dot"></i>');
 const DUMMY = ['#8fd3ff', '#7ee0a8', '#ff9a6b', '#c9d4f5', '#b689ff'];
@@ -74,7 +74,7 @@ function panel(d: { slot: string; name: string; icon: string }, inner: string): 
 }
 
 /** Out in the world, before the menu opens. */
-const WORLD = `<svg class="cl-world" viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="clsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#140f3a"/><stop offset=".62" stop-color="#4a2f7a"/><stop offset="1" stop-color="#e0845c"/></linearGradient></defs><rect width="800" height="500" fill="url(#clsky)"/><circle cx="590" cy="150" r="92" fill="#f3e6dc"/><path d="M0 330 L90 270 L170 310 L260 240 L360 300 L450 255 L560 315 L660 260 L800 320 V500 H0Z" fill="#6a4a8e" opacity=".75"/><path d="M0 380 L120 320 L210 360 L320 300 L430 370 L540 330 L650 380 L800 340 V500 H0Z" fill="#3a2860"/><path d="M0 430 Q200 395 400 420 T800 415 V500 H0Z" fill="#1a1236"/></svg>`;
+export const WORLD = `<svg class="cl-world" viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="clsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#140f3a"/><stop offset=".62" stop-color="#4a2f7a"/><stop offset="1" stop-color="#e0845c"/></linearGradient></defs><rect width="800" height="500" fill="url(#clsky)"/><circle cx="590" cy="150" r="92" fill="#f3e6dc"/><path d="M0 330 L90 270 L170 310 L260 240 L360 300 L450 255 L560 315 L660 260 L800 320 V500 H0Z" fill="#6a4a8e" opacity=".75"/><path d="M0 380 L120 320 L210 360 L320 300 L430 370 L540 330 L650 380 L800 340 V500 H0Z" fill="#3a2860"/><path d="M0 430 Q200 395 400 420 T800 415 V500 H0Z" fill="#1a1236"/></svg>`;
 
 // ---------- Clip 1: socket a mod (checked against an in-game recording: Y opens details, A applies)
 
