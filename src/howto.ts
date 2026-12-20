@@ -4,13 +4,15 @@
  * signed out too. Inside the guide the same clips use the player's own armor instead.
  * Planned clips are listed as "coming soon" so testers can say which they want first.
  */
-import { socketClip, tradeClip, type ClipMod } from './clips.js';
+import { saveLoadoutClip, socketClip, tradeClip, type Clip, type ClipMod } from './clips.js';
 
 export interface Samples {
   armor: ClipMod;
   grenadeMod: ClipMod;
   minorGrenadeMod: ClipMod;
-  firepower: ClipMod & { effect?: string };
+  weaponsMod: ClipMod;
+  minorWeaponsMod: ClipMod;
+  firepower: ClipMod & { effect?: string; insight?: string[] };
   kickstart: ClipMod;
 }
 
@@ -18,7 +20,7 @@ export interface HowTo {
   title: string;
   blurb: string;
   /** Builds the clip; absent for planned clips. */
-  make?: (s: Samples) => ReturnType<typeof socketClip>;
+  make?: (s: Samples) => Clip;
 }
 
 /** Armor 3.0 Tier 5 pieces hold 11 energy. */
@@ -46,15 +48,19 @@ export const HOWTOS: HowTo[] = [
   },
   {
     title: 'Fit one more mod when I run out of energy',
-    blurb: 'Swap a +10 stat mod for a +5 one to free up energy for another perk mod.',
+    blurb: 'Swap a +10 stat mod for a +5 one to free up energy for another perk mod, like a third Firepower.',
     make: (s) => tradeClip({
       sample: true, slot: 'Arms', name: s.armor.name, icon: s.armor.icon, cap: CAP,
-      stat: 'Grenade', tenCost: s.grenadeMod.energy, fiveCost: s.minorGrenadeMod.energy,
+      stat: 'Weapons', tenCost: s.weaponsMod.energy, fiveCost: s.minorWeaponsMod.energy,
       others: [s.firepower, s.firepower], last: s.firepower,
     }),
   },
   { title: 'Use the Fireteam Finder', blurb: 'Find other players for raids, dungeons and anything else, right from the game.' },
-  { title: 'Save a loadout in game', blurb: 'Save your gear, subclass and artifact perks so one button puts it all back.' },
+  {
+    title: 'Save a loadout in game',
+    blurb: 'Save your gear, subclass and artifact perks so one button puts it all back.',
+    make: () => saveLoadoutClip({ sample: true }),
+  },
   { title: 'Pick an artifact and its perks', blurb: 'Choose the artifact that fits your build, then fill its 3 tiers.' },
   { title: 'Change aspects and fragments', blurb: 'Open your subclass and swap what it does.' },
   { title: 'Use tuning and artifice slots', blurb: 'Move stat points around on Tier 5 and artifice armor.' },

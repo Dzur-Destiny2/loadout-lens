@@ -1,4 +1,4 @@
-import { playClip, socketClip, tradeClip, type ClipMod } from './clips.js';
+import { playClip, saveLoadoutClip, socketClip, tradeClip, type ClipMod } from './clips.js';
 import { GROUP_LINKS, HOWTOS, type Samples } from './howto.js';
 
 // ---------- Types (mirror server/compare.ts) ----------
@@ -812,11 +812,18 @@ function clipButtons(p: GuideArmor) {
       const last = others.splice(at, 1)[0];
       add(`▶ Why +5 ${p.statSwap.stat}, not +10?`, () => playClip(tradeClip({
         slot: p.slot, name: p.name, icon: p.icon, cap: p.energyCapacity, ...p.statSwap!,
-        others: others.map(asMod), last: { ...asMod(last), effect: last.effect ? cleanText(last.effect) : undefined },
+        others: others.map(asMod), last: { ...asMod(last), effect: last.effect ? cleanText(last.effect) : undefined, insight: last.insight },
       })));
     }
   }
   return btns.length ? h('div', { className: 'clip-btns' }, ...btns) : null;
+}
+
+/** "Show me how" for saving the finished setup as an in-game loadout (private issue #8). */
+function loadoutButton(subclassIcon?: string) {
+  const b = h('button', { className: 'clip-btn', type: 'button' }, '▶ Show me how to save a loadout');
+  b.addEventListener('click', () => playClip(saveLoadoutClip({ icon: subclassIcon })));
+  return h('div', { className: 'clip-btns' }, b);
 }
 
 function renderGuide(c: Comparison) {
@@ -939,6 +946,7 @@ function renderGuide(c: Comparison) {
       g.artifact.length ? h('div', { className: 'tiles' }, ...g.artifact.map(tileEl)) : null,
       ...g.artifactInfo.broken.map((b) => h('p', { className: 'small warn' }, `⚠ ${b} Pick another perk from the same tier or an earlier one.`)),
       h('p', { className: 'small' }, "Each artifact keeps its own perks on each character. Once it is set up, save it in an in-game loadout: those swap the artifact and its perks for you. DIM loadouts don't."),
+      loadoutButton(g.subclass?.icon),
       h('p', { className: 'small muted' }, "Loadout Lens can't set these for you; pick them by hand. Artifact perks are switched off in Competitive and Trials of Osiris."),
     ) : null,
 

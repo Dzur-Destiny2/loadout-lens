@@ -8,19 +8,24 @@ import './clips.css';
 export interface ClipMod { name: string; icon: string; energy: number }
 /** sample: the gear is an example (the "How do I…?" list), not the player's own. */
 export interface SocketClipData { sample?: boolean; slot: string; name: string; icon: string; cap: number; done: ClipMod[]; mod: ClipMod; pendingAfter: number }
-export interface TradeClipData { sample?: boolean; slot: string; name: string; icon: string; cap: number; stat: string; tenCost: number; fiveCost: number; others: ClipMod[]; last: ClipMod & { effect?: string } }
+/** last.insight: Clarity's Community Insights for the mod, exactly as written there. */
+export interface TradeClipData { sample?: boolean; slot: string; name: string; icon: string; cap: number; stat: string; tenCost: number; fiveCost: number; others: ClipMod[]; last: ClipMod & { effect?: string; insight?: string[] } }
+/** icon: shown on the new loadout slot (the player's subclass, when we know it). */
+export interface LoadoutClipData { sample?: boolean; icon?: string }
 
-type Key = 'menu' | 'A' | 'B' | 'stick';
+type Key = 'menu' | 'A' | 'B' | 'X' | 'Y' | 'stick' | 'left' | 'right' | 'up';
 type Keys = Record<Key, [glyph: string, name: string]>;
 type St = Record<string, string | number | null>;
 interface Act { to?: string; key?: Key; label?: string; st?: St }
 interface Step { txt: (k: Keys) => string; acts: Act[]; hold?: number }
-interface Clip { title: string; note: string; scene: string; base: St; steps: Step[]; render: (q: Q, st: St) => void }
+/** credit: a source to name and link under the steps (Clarity asks for a link). */
+export interface Clip { title: string; note: string; credit?: { text: string; url: string }; scene: string; base: St; steps: Step[]; render: (q: Q, st: St) => void }
 type Q = <E extends Element = HTMLElement>(sel: string) => E;
 
+const DPAD = { left: ['◀', 'left on the D-pad'], right: ['▶', 'right on the D-pad'], up: ['▲', 'up on the D-pad'] } satisfies Partial<Keys>;
 const PADS: Record<'xb' | 'ps', Keys> = {
-  xb: { menu: ['☰', 'Menu'], A: ['A', 'A'], B: ['B', 'B'], stick: ['L', 'left stick'] },
-  ps: { menu: ['≡', 'Options'], A: ['✕', 'Cross'], B: ['○', 'Circle'], stick: ['L', 'left stick'] },
+  xb: { menu: ['☰', 'Menu'], A: ['A', 'A'], B: ['B', 'B'], X: ['X', 'X'], Y: ['Y', 'Y'], stick: ['L', 'left stick'], ...DPAD },
+  ps: { menu: ['≡', 'Options'], A: ['✕', 'Cross'], B: ['○', 'Circle'], X: ['□', 'Square'], Y: ['△', 'Triangle'], stick: ['L', 'left stick'], ...DPAD },
 };
 const PAD_KEY = 'lens-pad';
 
@@ -68,7 +73,10 @@ function panel(d: { slot: string; name: string; icon: string }, inner: string): 
   </div>`;
 }
 
-// ---------- Clip 1: socket a mod
+/** Out in the world, before the menu opens. */
+const WORLD = `<svg class="cl-world" viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="clsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#140f3a"/><stop offset=".62" stop-color="#4a2f7a"/><stop offset="1" stop-color="#e0845c"/></linearGradient></defs><rect width="800" height="500" fill="url(#clsky)"/><circle cx="590" cy="150" r="92" fill="#f3e6dc"/><path d="M0 330 L90 270 L170 310 L260 240 L360 300 L450 255 L560 315 L660 260 L800 320 V500 H0Z" fill="#6a4a8e" opacity=".75"/><path d="M0 380 L120 320 L210 360 L320 300 L430 370 L540 330 L650 380 L800 340 V500 H0Z" fill="#3a2860"/><path d="M0 430 Q200 395 400 420 T800 415 V500 H0Z" fill="#1a1236"/></svg>`;
+
+// ---------- Clip 1: socket a mod (checked against an in-game recording: Y opens details, A applies)
 
 export function socketClip(d: SocketClipData): Clip {
   const before = sum(d.done), after = before + d.mod.energy;
@@ -76,17 +84,17 @@ export function socketClip(d: SocketClipData): Clip {
   return {
     title: `How to add ${d.mod.name}`,
     note: d.sample ? `Sample gear: ${d.name}. On your own armor the steps are the same. The other screen parts are simplified.` : `Uses your ${d.name}. The other screen parts are simplified.`,
-    scene: `<svg class="cl-world" viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="clsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#140f3a"/><stop offset=".62" stop-color="#4a2f7a"/><stop offset="1" stop-color="#e0845c"/></linearGradient></defs><rect width="800" height="500" fill="url(#clsky)"/><circle cx="590" cy="150" r="92" fill="#f3e6dc"/><path d="M0 330 L90 270 L170 310 L260 240 L360 300 L450 255 L560 315 L660 260 L800 320 V500 H0Z" fill="#6a4a8e" opacity=".75"/><path d="M0 380 L120 320 L210 360 L320 300 L430 370 L540 330 L650 380 L800 340 V500 H0Z" fill="#3a2860"/><path d="M0 430 Q200 395 400 420 T800 415 V500 H0Z" fill="#1a1236"/></svg>
+    scene: `${WORLD}
       ${charScreen(d.slot, d.icon)}
       ${panel(d, `<div class="cl-lbl">Mods</div><div class="cl-slots" data-r="slots"></div><div class="cl-picker" data-r="picker"></div><div class="cl-tip" data-r="tip"></div>`)}`,
     base: { screen: 'world', sel: 0, panel: 0, picker: 0, hover: 0, socketed: 0 },
     steps: [
       { txt: (k) => `Press ${k.menu[1]} to open your Character screen.`, acts: [{ key: 'menu', label: 'Character screen', st: { screen: 'char' } }] },
       { txt: (k) => `Move the cursor to ${d.sample ? 'the' : 'your'} ${d.slot.toLowerCase()} (${d.name}) with the ${k.stick[1]}.`, acts: [{ to: 'me' }, { to: 'piece', key: 'stick', label: 'Move cursor', st: { sel: 1 } }] },
-      { txt: (k) => `Press ${k.A[1]} to inspect it.`, acts: [{ key: 'A', label: 'Inspect', st: { panel: 1 } }] },
-      { txt: (k) => `Move to an empty mod slot (the + square) and press ${k.A[1]}.`, acts: [{ to: 'slot', key: 'A', label: 'Open mod slot', st: { picker: 1 } }] },
-      { txt: () => `Find ${d.mod.name}. The gold squares show the ${d.mod.energy} energy it will use.`, acts: [{ to: 'mod', key: 'stick', label: d.mod.name, st: { hover: 1 } }] },
-      { txt: (k) => `Press ${k.A[1]} to socket it. Mods are free, so you can swap them any time.`, acts: [{ key: 'A', label: 'Socket it', st: { picker: 0, hover: 0, socketed: 1 } }, { to: 'slot' }] },
+      { txt: (k) => `Press ${k.Y[1]} to open its details.`, acts: [{ key: 'Y', label: 'Details', st: { panel: 1 } }] },
+      { txt: (k) => `Move to an empty mod slot (the + square) and press ${k.A[1]}. The mods that fit it show below.`, acts: [{ to: 'slot', key: 'A', label: 'Open mod slot', st: { picker: 1 } }] },
+      { txt: () => `Find ${d.mod.name}. The list can have more than one page. The gold squares show the ${d.mod.energy} energy it will use.`, acts: [{ to: 'mod', key: 'stick', label: d.mod.name, st: { hover: 1 } }] },
+      { txt: (k) => `Press ${k.A[1]} to apply it. Mods are free, so you can swap them any time.`, acts: [{ key: 'A', label: 'Apply', st: { picker: 0, hover: 0, socketed: 1 } }, { to: 'slot' }] },
       { txt: (k) => `Press ${k.B[1]} to back out. Done.`, acts: [{ key: 'B', label: 'Back', st: { panel: 0 } }, { to: 'piece' }], hold: 3200 },
     ],
     render(q, st) {
@@ -112,32 +120,38 @@ export function socketClip(d: SocketClipData): Clip {
   };
 }
 
-// ---------- Clip 2: why +5 instead of +10
+// ---------- Clip 2: why +5 instead of +10 (checked against an in-game recording)
+
+/** When a mod's worth depends on the activity. Owner's advice (private issue #7). */
+const ADVICE: Record<string, string> = {
+  Firepower: 'Lots of enemies (Onslaught, Renegades): 3 Firepower is worth it. Nightfalls: 2 Firepower plus a mod for your class ability, grenade or melee may serve you better.',
+};
 
 export function tradeClip(d: TradeClipData): Clip {
   const others = sum(d.others), withTen = d.tenCost + others, withFive = d.fiveCost + others;
   const left = d.cap - withTen, saves = d.tenCost - d.fiveCost;
-  const L = d.last;
+  const L = d.last, advice = ADVICE[L.name];
   return {
     title: `Why +5 ${d.stat}, not +10?`,
     note: d.sample ? `Sample gear: ${d.name}. Real costs from Bungie's game data.` : `Real costs for your ${d.name}, from Bungie's game data.`,
+    credit: L.insight?.length ? { text: `${L.name} numbers: Clarity Community Insights (numbers split by | go with 1|2|3 copies)`, url: 'https://d2clarity.com' } : undefined,
     scene: panel(d, `<div class="cl-slots" data-r="slots"></div><div class="cl-picker" data-r="picker"></div><div class="cl-tip" data-r="tip"></div>`) +
       `<div class="cl-verdict" data-r="verdict">
         <div class="cl-trade"><div class="cl-card lose"><b>−5 ${esc(d.stat)}</b><p>+10 ${esc(d.stat)} Mod → Minor ${esc(d.stat)} Mod (+5)</p></div><div class="cl-arrow">→</div>
-        <div class="cl-card gain"><b>${esc(L.name)}</b><p>${esc(L.effect || 'Keeps every mod the build asks for on this piece')}</p></div></div>
-        <div class="cl-rules" data-r="rules"><div class="yes"><b>Why Loadout Lens chose this</b>The build puts ${esc(L.name)} here, so keeping it is worth 5 points of ${esc(d.stat)}.</div><div class="nope"><b>Your call</b>If you'd rather have the stat, keep the +10 and leave ${esc(L.name)} off.</div></div>
+        <div class="cl-card gain"><b>${esc(L.name)}</b><p>${esc(L.effect || 'Keeps every mod the build asks for on this piece')}</p>${L.insight?.length ? `<p class="cl-ins">${L.insight.map(esc).join('<br>')}<span>Clarity</span></p>` : ''}</div></div>
+        <div class="cl-rules" data-r="rules"><div class="yes"><b>Why Loadout Lens chose this</b>The build puts ${esc(L.name)} here, so keeping it is worth 5 points of ${esc(d.stat)}.</div><div class="nope"><b>Your call</b>${advice ? `${esc(advice)} ` : ''}If you'd rather have the stat, keep the +10 and leave ${esc(L.name)} off.</div></div>
       </div>`,
     base: { gen: 10, last: 0, picker: null, hover: null, flash: null, verdict: 0 },
     steps: [
       { txt: () => `${d.sample ? 'This' : 'Your'} ${d.name} has ${d.cap} energy. With a +10 ${d.stat} Mod (${d.tenCost}) and ${d.sample ? 'the' : 'your'} other mods (${others}), ${withTen} is used.`, acts: [{ to: 'en', label: `${withTen} of ${d.cap} used` }] },
       { txt: (k) => `Move to the empty slot and press ${k.A[1]}.`, acts: [{ to: 'last', key: 'A', label: 'Open slot', st: { picker: 'mods' } }] },
-      { txt: () => `Hover ${L.name}. It needs ${L.energy} energy but only ${left} left, so it won't go in.`, acts: [{ to: 'pick', key: 'stick', label: "Doesn't fit", st: { hover: 'last' } }] },
+      { txt: () => `Hover ${L.name}. The game says Not Enough Energy: it needs ${L.energy} and only ${left} is left.`, acts: [{ to: 'pick', key: 'stick', label: 'Not Enough Energy', st: { hover: 'last' } }] },
       { txt: (k) => `Press ${k.B[1]} to close the list. Then select the stat mod (+10) and press ${k.A[1]}.`, acts: [{ key: 'B', label: 'Close', st: { picker: null, hover: null } }, { to: 'gen', key: 'A', label: 'Open stat slot', st: { picker: 'stat' } }] },
       { txt: () => `Hover Minor ${d.stat} Mod (+5). It costs ${d.fiveCost} instead of ${d.tenCost}, which frees ${saves} energy.`, acts: [{ to: 'minor', key: 'stick', label: `Saves ${saves} energy`, st: { hover: 'minor' } }] },
       { txt: (k) => `Press ${k.A[1]} to swap it in. Energy used drops from ${withTen} to ${withFive}.`, acts: [{ key: 'A', label: 'Swap', st: { gen: 5, picker: null, hover: null, flash: 'gen' } }] },
-      { txt: (k) => `Back to the empty slot. ${L.name} fits now. Press ${k.A[1]} to socket it.`, acts: [{ to: 'last', key: 'A', label: 'Open slot', st: { picker: 'mods', flash: null } }, { to: 'pick', key: 'stick', label: 'Fits', st: { hover: 'last' } }, { key: 'A', label: 'Socket it', st: { last: 1, picker: null, hover: null, flash: 'last' } }] },
+      { txt: (k) => `Back to the empty slot. ${L.name} fits now. Press ${k.A[1]} to apply it.`, acts: [{ to: 'last', key: 'A', label: 'Open slot', st: { picker: 'mods', flash: null } }, { to: 'pick', key: 'stick', label: 'Fits', st: { hover: 'last' } }, { key: 'A', label: 'Apply', st: { last: 1, picker: null, hover: null, flash: 'last' } }] },
       { txt: () => `The trade: 5 points of ${d.stat} for ${L.name}.`, acts: [{ label: 'The trade', st: { verdict: 1, flash: null } }], hold: 3800 },
-      { txt: () => `Loadout Lens keeps the mods the build asks for. If you'd rather have the stat, keep the +10 and leave ${L.name} off.`, acts: [{ label: 'Your call', st: { verdict: 2 } }], hold: 5200 },
+      { txt: () => `Loadout Lens keeps the mods the build asks for.${advice ? ` ${advice}` : ''} If you'd rather have the stat, keep the +10 and leave ${L.name} off.`, acts: [{ label: 'Your call', st: { verdict: 2 } }], hold: advice ? 7000 : 5200 },
     ],
     render(q, st) {
       const used = (st.gen === 10 ? d.tenCost : d.fiveCost) + others + (st.last ? L.energy : 0);
@@ -162,10 +176,65 @@ export function tradeClip(d: TradeClipData): Clip {
           : '';
       pk.classList.toggle('open', !!st.picker);
       const tip = q('[data-r=tip]');
-      tip.textContent = tryLast ? (fits ? `${L.name} · uses ${L.energy} · fits` : `${L.name} · needs ${L.energy} · only ${d.cap - used} left`) : minor ? `Minor ${d.stat} Mod · +5 ${d.stat} · uses ${d.fiveCost} (saves ${saves})` : '';
+      tip.textContent = tryLast ? (fits ? `${L.name} · uses ${L.energy} · fits` : `${L.name} · Not Enough Energy (needs ${L.energy}, ${d.cap - used} left)`) : minor ? `Minor ${d.stat} Mod · +5 ${d.stat} · uses ${d.fiveCost} (saves ${saves})` : '';
       tip.classList.toggle('bad', tryLast && !fits);
       q('[data-r=verdict]').classList.toggle('on', Number(st.verdict) > 0);
       q('[data-r=rules]').classList.toggle('on', Number(st.verdict) > 1);
+    },
+  };
+}
+
+// ---------- Clip 3: save a loadout (checked against an in-game recording: D-pad left opens the
+// Loadouts tab, A on an empty slot saves, D-pad left / right / up change icon / name / color)
+
+const LO_SLOTS = 20, LO_AT = 0;
+const LO_COLORS = ['#3a4a88', '#c2417f', '#1f9bb8', '#c9962c'];
+const LO_ICONS = [
+  'M24 4l6 14 15 1-11 10 4 15-14-8-14 8 4-15L3 19l15-1z',
+  'M27 3L9 27h12l-4 18 22-26H26z',
+  'M24 4c8 9 14 15 14 24a14 14 0 0 1-28 0c0-6 3-10 7-14 0 5 2 8 5 9-2-7 0-13 2-19z',
+];
+
+export function saveLoadoutClip(d: LoadoutClipData): Clip {
+  const loIcon = (n: number) => (n === 0 && d.icon ? `<img src="${esc(d.icon)}" alt="">` : `<svg viewBox="0 0 48 48"><path d="${LO_ICONS[n % LO_ICONS.length]}"/></svg>`);
+  return {
+    title: 'How to save a loadout',
+    note: d.sample
+      ? 'A loadout saves your subclass, artifact and its perks, weapons, armor and mods. One button puts it all back. The other screen parts are simplified.'
+      : 'Save this setup before you try something new, so one button puts it all back. The other screen parts are simplified.',
+    scene: `${WORLD}
+      ${charScreen('', '')}
+      <div class="cl-lo-edge" data-t="edge">◀ Loadouts</div>
+      <div class="cl-lo"><div class="cl-lo-h">LOADOUTS</div><div class="cl-lo-grid" data-r="grid"></div><div class="cl-lo-foot">Dismiss</div></div>
+      <div class="cl-lo-tip" data-r="lotip"></div>`,
+    base: { screen: 'world', lo: 0, hover: 0, saved: 0, icon: 0, color: 0, named: 0, flash: 0 },
+    steps: [
+      { txt: (k) => `Press ${k.menu[1]} to open your Character screen.`, acts: [{ key: 'menu', label: 'Character screen', st: { screen: 'char' } }] },
+      { txt: (k) => `Press ${k.left[1]} to open the Loadouts tab.`, acts: [{ to: 'edge' }, { key: 'left', label: 'Loadouts', st: { lo: 1 } }] },
+      { txt: (k) => `Move to an empty slot with the ${k.stick[1]}. If you're new, they're all empty.`, acts: [{ to: 'new', key: 'stick', label: 'Save New Loadout', st: { hover: 1 } }] },
+      { txt: (k) => `Press ${k.A[1]} to save what you have on now: subclass, artifact and perks, weapons, armor and mods.`, acts: [{ key: 'A', label: 'Save New', st: { saved: 1, flash: 1 } }] },
+      { txt: (k) => `Press ${k.left[1]} to change its icon and ${k.up[1]} to change its color, so it's easy to spot. ${k.right[1][0].toUpperCase()}${k.right[1].slice(1)} picks a name.`,
+        acts: [{ key: 'left', label: 'Swap Icon', st: { icon: 1, flash: 0 } }, { key: 'up', label: 'Swap Color', st: { color: 1 } }, { key: 'right', label: 'Swap Name', st: { named: 1 } }] },
+      { txt: (k) => `Later, select it and press ${k.A[1]} to put it all back on. ${k.X[1]} saves over it with what you're wearing then.`,
+        acts: [{ key: 'A', label: 'Equip' }, { key: 'X', label: 'Overwrite' }], hold: 2600 },
+      { txt: (k) => `Press ${k.B[1]} to close the tab. Done.`, acts: [{ key: 'B', label: 'Dismiss', st: { lo: 0, hover: 0 } }, { to: 'me' }], hold: 3200 },
+    ],
+    render(q, st) {
+      const stage = q('.cl-scene');
+      stage.dataset.screen = String(st.screen);
+      stage.classList.toggle('lo', !!st.lo);
+      q('[data-r=grid]').innerHTML = Array.from({ length: LO_SLOTS }, (_, i) => {
+        if (i !== LO_AT) return `<div class="cl-lo-sq"><span>${i + 1}</span></div>`;
+        const on = st.saved ? ` style="background:${LO_COLORS[Number(st.color) % LO_COLORS.length]}"` : '';
+        return `<div class="cl-lo-sq${st.saved ? ' full' : ''}${st.flash ? ' flash' : ''}${st.hover ? ' hov' : ''}" data-t="new"${on}>${st.saved ? loIcon(Number(st.icon)) : '+'}<span>${i + 1}</span></div>`;
+      }).join('');
+      const tip = q('[data-r=lotip]');
+      tip.classList.toggle('on', !!(st.lo && st.hover));
+      tip.innerHTML = st.saved
+        ? `<b>${st.named ? 'PVE' : 'Custom Loadout'}</b><small>Slot ${LO_AT + 1}</small>
+           <div class="cl-lo-rows"><i class="sub"></i><i class="art"></i>${'<i></i>'.repeat(3)}<br>${'<i></i>'.repeat(5)}</div>
+           <em>Equip · Preview · Overwrite</em>`
+        : `<b>Save New Loadout</b><small>Slot ${LO_AT + 1}</small><p>Saves the gear you have on now to this slot. Equip it any time to put it all back.</p><em>Save New</em>`;
     },
   };
 }
@@ -190,6 +259,13 @@ export function playClip(clip: Clip): void {
   const q: Q = (sel) => dlg.querySelector(sel)!;
   q('h3').textContent = clip.title;
   q('.cl-note').textContent = clip.note;
+  if (clip.credit) {
+    const a = Object.assign(document.createElement('a'), { href: clip.credit.url, target: '_blank', rel: 'noopener', textContent: clip.credit.text });
+    const p = document.createElement('p');
+    p.className = 'cl-note';
+    p.append('Source: ', a, '.');
+    q('.cl-side').append(p);
+  }
   q('.cl-scene').setAttribute('aria-label', clip.title);
   const stage = q('.cl-scene'), cur = q('.cl-cursor'), list = q('.cl-steps');
   const target = (t: string) => stage.querySelector<HTMLElement>(`[data-t="${t}"]`);
@@ -220,6 +296,7 @@ export function playClip(clip: Clip): void {
     if (instant) { void cur.offsetWidth; cur.classList.remove('jump'); }
   }
   function prompt(a: Act) {
+    if (!a.key && !a.label && q('.cl-ptext').textContent) return; // a cursor-only move keeps the last prompt
     q('.cl-key').textContent = a.key ? PADS[pad][a.key][0] : '';
     q('.cl-ptext').textContent = a.label ?? '';
   }
@@ -249,7 +326,7 @@ export function playClip(clip: Clip): void {
       t += a.to ? 1000 : 500;
       if (a.st || a.key) {
         later(() => {
-          if (a.key === 'A' || a.key === 'B' || a.key === 'menu') press();
+          if (a.key && a.key !== 'stick') press();
           Object.assign(st, a.st ?? {});
           clip.render(q, st);
           if (typeof st.flash === 'string' && a.st?.flash) { last = st.flash; place(last, false); } else place(last, true);

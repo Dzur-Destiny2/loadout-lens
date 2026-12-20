@@ -14,7 +14,7 @@ import { checkup } from './checkup.js';
 import { getManifest, STAT_KEYS } from './manifest.js';
 import type { Targets } from './optimizer.js';
 import { buildPlan, executePlan, getPlan } from './apply.js';
-import { startClarity } from './clarity.js';
+import { insightFor, startClarity } from './clarity.js';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const withError = (text: string) => '/?error=' + encodeURIComponent(text);
@@ -78,15 +78,18 @@ app.get('/api/config', (_req, res) => {
 
 /**
  * Sample gear for the "How do I…?" clips, so they play for anyone, signed in or not.
- * Real names, icons and energy costs from Bungie's item data.
+ * Real names, icons and energy costs from Bungie's item data, plus Clarity's Community Insights.
  */
-const HOWTO_SAMPLES = { armor: 3070357340, grenadeMod: 1435557120, minorGrenadeMod: 4021790309, firepower: 2485657760, kickstart: 4182064480 };
+const HOWTO_SAMPLES = {
+  armor: 3070357340, grenadeMod: 1435557120, minorGrenadeMod: 4021790309, weaponsMod: 4183296050, minorWeaponsMod: 1703647492,
+  firepower: 2485657760, kickstart: 4182064480,
+};
 app.get('/api/howto', async (_req, res) => {
   try {
     const manifest = await getManifest();
     const pick = (h: number) => {
       const d = manifest.items[h];
-      return { name: d?.name ?? '', icon: d?.icon ?? '', energy: d?.energyCost ?? 0, effect: d?.effect };
+      return { name: d?.name ?? '', icon: d?.icon ?? '', energy: d?.energyCost ?? 0, effect: d?.effect, insight: insightFor(h) };
     };
     res.json(Object.fromEntries(Object.entries(HOWTO_SAMPLES).map(([k, h]) => [k, pick(h)])));
   } catch (e) {
