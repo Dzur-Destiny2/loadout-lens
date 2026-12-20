@@ -46,4 +46,11 @@ export const HOWTOS: HowTo[] = [
   { title: 'Pick an artifact and its perks', blurb: 'Choose the artifact that fits your build, then fill its 3 tiers.' },
   { title: 'Change aspects and fragments', blurb: 'Open your subclass and swap what it does.' },
   { title: 'Use tuning and artifice slots', blurb: 'Move stat points around on Tier 5 and artifice armor.' },
+  { title: 'Open my vault from the Character screen', blurb: 'Get to your stored gear without going to the Tower.' },
+  { title: 'Open my vault in Orbit', blurb: 'Reach your vault from Orbit, between activities.' },
+  { title: 'Change my attunement', blurb: 'Choose what kind of gear you want more of.' },
+  { title: 'Find what I unpacked from an engram', blurb: 'Where new gear lands after you open it, and how to find it in your inventory.' },
+  { title: 'Change my shaders', blurb: 'Recolor your armor and weapons.' },
+  { title: 'Change my emotes', blurb: 'Pick which emotes are on your quick-select wheel.' },
+  { title: 'Change which stats show on my banner', blurb: 'Choose what other players see on your banner.' },
 ];
