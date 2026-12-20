@@ -157,6 +157,8 @@ const KW = new Map(KEYWORDS.map((k) => [k.id, k]));
 /** Game rules that link things without any perk: shown in loops as "game rule". */
 const RULES: { from: string; to: string; rule: string }[] = [
   { from: 'orb', to: 'super', rule: 'Orbs of Power always give Super energy' },
+  { from: 'unravelingRounds', to: 'unravel', rule: 'Unraveling Rounds unravel the enemies they hit' },
+  { from: 'volatileRounds', to: 'volatile', rule: 'Volatile Rounds make the enemies they hit volatile' },
   { from: 'orb', to: 'armorCharge', rule: 'Picking up an Orb of Power gives Armor Charge when you wear a mod that uses it' },
   { from: 'ionicTrace', to: 'ability', rule: 'Ionic Traces give ability energy' },
   { from: 'firesprite', to: 'grenade', rule: 'Firesprites give grenade energy' },
@@ -165,7 +167,11 @@ const RULES: { from: string; to: string; rule: string }[] = [
 ];
 
 // Words that start the "result" half of a sentence.
-const VERB = /\b(grant(?:s|ing)?|creat(?:es?|ing)|generat(?:es?|ing)|spawns?|makes?|causes?|reduc(?:es?|ing)|restor(?:es?|ing)|emits?|appl(?:y|ies)|gives?|gains?|increases?|replenish(?:es)?|summons?|weaves?|extends?|refunds?|recharges?|activate|tethers?|launch(?:es)?|releases?|detonates?|chains?|jolts?|scorch(?:es)?|weakens?|slows?|freezes?|suppress(?:es)?|severs?|unravels?|blinds?|suspends?|cures?|heals?|regenerates?|begins)\b/g;
+const VERB = /\b(grant(?:s|ing)?|creat(?:es?|ing)|generat(?:es?|ing)|spawns?|makes?|causes?|reduc(?:es?|ing)|restor(?:es?|ing)|emits?|appl(?:y|ies)|gives?|gains?|increases?|replenish(?:es)?|summons?|(?:re)?weaves?|extends?|refunds?|recharges?|activate|tethers?|launch(?:es)?|releases?|detonates?|chains?|jolts?|scorch(?:es)?|weakens?|slows?|freezes?|suppress(?:es)?|severs?|unravels?|blinds?|suspends?|cures?|heals?|regenerates?|begins|jolting|scorching|weakening|slowing|freezing|suppressing|severing|unraveling|blinding|suspending)\b/g;
+// "...embed in your target, unraveling them": an -ing debuff word is a result only right after a
+// comma or "and". At the start ("Weakening a target grants ...") it is the trigger.
+const DEBUFF_ING = /ing$/;
+const RESULT_LEAD = /(?:,|\band)\s*$/;
 // "Activate your class ability to ..." is a trigger, not a result.
 const TRIGGER_USE = /^(?:activat\w*|cast\w*|using|use)\s+(?:your\s+)?(?:class ability|grenade|melee|super|rift|barricade|dodge|air move|finisher)/;
 const PASSIVE = /\b(?:are|is|become|becomes)\s+(scorched|jolted|blinded|weakened|suppressed|volatile|slowed|frozen|severed|suspended|unraveled|amplified|radiant)\b/g;
@@ -210,6 +216,7 @@ function readSentence(sentence: string): { uses: string[]; makes: string[] } {
     VERB.lastIndex = 0;
     for (let m = VERB.exec(sentence); m; m = VERB.exec(sentence)) {
       if (TRIGGER_USE.test(sentence.slice(m.index))) continue;
+      if (DEBUFF_ING.test(m[1]) && !/^(?:creating|generating|granting|reducing|restoring)$/.test(m[1]) && !RESULT_LEAD.test(sentence.slice(0, m.index))) continue;
       verbAt = m.index;
       break;
     }
@@ -264,7 +271,10 @@ export function read(text: string, gate?: Gate): { uses: string[]; makes: string
       activeMakes += r.makes.length;
     }
   }
-  const stats = STAT_KEYS.filter((k) => new RegExp(`\\b${k === 'weapons' ? 'weapons?' : k} stat\\b`).test(t));
+  // Only text that grows WITH a stat ("damage increases with your Melee stat", "scaled by the
+  // enhanced benefit of the Grenade stat"). "A bonus to your Class stat" (Class Font,
+  // Radiolaria Breach) gives the stat, it doesn't scale with it.
+  const stats = STAT_KEYS.filter((k) => new RegExp(`\\b(?:increases? with|scaled? (?:by|with)|scales with|enhanced benefit of|based on) (?:the |your )?${k === 'weapons' ? 'weapons?' : k} stat\\b`).test(t));
   return { uses: [...uses], makes: [...makes], stats, off, activeMakes };
 }
 
