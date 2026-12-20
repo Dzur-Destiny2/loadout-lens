@@ -1,4 +1,5 @@
 import { playClip, socketClip, tradeClip, type ClipMod } from './clips.js';
+import { HOWTOS, type Samples } from './howto.js';
 
 // ---------- Types (mirror server/compare.ts) ----------
 type StatKey = 'weapons' | 'health' | 'class' | 'grenade' | 'super' | 'melee';
@@ -1054,6 +1055,41 @@ if (redirectError) {
 
 load();
 
+
+// "How do I…?": every how-to clip, from the header on any page. Plays with sample gear, so no sign-in needed.
+let howtoSamples: Promise<Samples> | undefined;
+function openHowTo() {
+  howtoSamples ??= fetch('/api/howto').then((r) => (r.ok ? r.json() : Promise.reject(new Error('Could not load the sample gear.'))));
+  const dlg = h('dialog', { className: 'clip howto' });
+  const close = h('button', { type: 'button', className: 'cl-x', ariaLabel: 'Close' }, '✕');
+  close.addEventListener('click', () => dlg.close());
+  const list = h('ul', { className: 'howto-list' }, ...HOWTOS.map((t) => {
+    if (!t.make) return h('li', { className: 'soon' }, h('div', {}, h('b', {}, t.title), h('p', {}, t.blurb)), h('span', { className: 'howto-soon' }, 'Coming soon'));
+    const play = h('button', { type: 'button' }, '▶ Play');
+    play.addEventListener('click', async () => {
+      play.disabled = true;
+      try {
+        const clip = t.make!(await howtoSamples!);
+        dlg.close();
+        playClip(clip);
+      } catch (e) {
+        howtoSamples = undefined;
+        play.textContent = 'Could not load. Try again';
+      } finally {
+        play.disabled = false;
+      }
+    });
+    return h('li', {}, h('div', {}, h('b', {}, t.title), h('p', {}, t.blurb)), play);
+  }));
+  const suggest = document.querySelector<HTMLAnchorElement>('#suggest');
+  const foot = h('p', { className: 'howto-foot' }, 'These clips use sample gear. In a build guide, the same clips use your own armor. ',
+    suggest && !suggest.hidden ? h('a', { href: suggest.href, target: '_blank', rel: 'noopener' }, 'Tell us what was unclear, or which clip to make next.') : '');
+  dlg.append(h('div', { className: 'cl-head' }, h('h3', {}, 'How do I…?'), close), list, foot);
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+}
+document.querySelector('#howto')?.addEventListener('click', openHowTo);
 
 // The "Suggest an idea" link appears only when the server has somewhere to send it (SUGGEST_URL).
 fetch('/api/config')
