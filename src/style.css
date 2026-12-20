@@ -27,6 +27,19 @@ body {
 }
 .top h1 { margin: 0; font-size: 18px; letter-spacing: 0.08em; text-transform: uppercase; }
 .tagline { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+dialog.howto { width: min(640px, calc(100vw - 24px)); }
+.howto-list { list-style: none; margin: 0; padding: 16px; display: grid; gap: 10px; }
+.howto-list li { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border: 1px solid #1d2647; border-radius: 10px; }
+.howto-list li > div { flex: 1; }
+.howto-list b { display: block; }
+.howto-list p { margin: 2px 0 0; font-size: 13px; color: #9eaad0; }
+.howto-list li.soon { opacity: .6; }
+.howto-soon { font-size: 12px; color: #9eaad0; white-space: nowrap; }
+.howto-groups { border-top: 1px solid #1d2647; padding-top: 12px; }
+.howto-groups h4 { margin: 0; padding: 0 16px 4px; font-size: 15px; }
+.howto-groups .howto-list { padding-top: 8px; }
+.howto-link { white-space: nowrap; color: #5ad1ff; font-weight: 600; }
+.howto-foot { margin: 0; padding: 0 16px 16px; font-size: 13px; color: #9eaad0; }
 #user { display: flex; gap: 14px; align-items: center; color: var(--muted); font-size: 14px; }
 
 main { max-width: 960px; margin: 0 auto; padding: 32px 28px; }
@@ -290,6 +303,7 @@ details.advanced > summary {
   padding: 10px 18px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel);
   color: var(--muted); font-weight: 600; cursor: pointer; font-size: 15px;
 }
+.mode-tabs .mode-tab { min-width: 184px; text-align: center; }
 .mode-tab.active { background: var(--accent); color: #1a1408; border-color: var(--accent); }
 .char-pick .mode-tab { font-size: 13px; padding: 6px 14px; }
 
