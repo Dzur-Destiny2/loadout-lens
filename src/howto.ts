@@ -5,7 +5,7 @@
  * Planned clips are listed as "coming soon" so testers can say which they want first.
  */
 import { saveLoadoutClip, socketClip, tradeClip, type Clip, type ClipMod } from './clips.js';
-import { artifactClip, attunementClip, bannerClip, emoteClip, engramClip, fireteamClip, shaderClip, subclassClip, tuningClip, vaultFromCharacter, vaultInOrbit } from './flows.js';
+import { artifactClip, attunementClip, bannerClip, emoteClip, engramClip, fireteamClip, shaderClip, subclassClip, tuningClip, vaultFromCharacter, vaultInOrbit, type Look } from './flows.js';
 
 export interface Samples {
   armor: ClipMod;
@@ -15,6 +15,8 @@ export interface Samples {
   minorWeaponsMod: ClipMod;
   firepower: ClipMod & { effect?: string; insight?: string[] };
   kickstart: ClipMod;
+  /** Real icons for the menu walkthroughs (server/howto.ts). */
+  look?: Look;
 }
 
 export interface HowTo {
@@ -62,14 +64,14 @@ export const HOWTOS: HowTo[] = [
     blurb: 'Save your gear, subclass and artifact perks so one button puts it all back.',
     make: () => saveLoadoutClip({ sample: true }),
   },
-  { title: 'Pick an artifact and its perks', blurb: 'Choose the artifact that fits your build, then fill its 3 tiers.', make: () => artifactClip() },
-  { title: 'Change aspects and fragments', blurb: 'Open your subclass and swap what it does.', make: () => subclassClip() },
-  { title: 'Use a tuning slot', blurb: 'Trade a few points of one stat for another on Tier 5 armor, or balance the lowest ones.', make: () => tuningClip() },
-  { title: 'Open my vault from the Character screen', blurb: 'Store gear fast in vault mode, or open the full vault and filter it.', make: () => vaultFromCharacter() },
-  { title: 'Open my vault in Orbit', blurb: 'Reach your vault from Orbit, between activities, and clear out what you never use.', make: () => vaultInOrbit() },
-  { title: 'Change my attunement', blurb: 'Raise the drop chance of one item from an activity.', make: () => attunementClip() },
-  { title: 'Find what I unpacked from an engram', blurb: 'Where new gear lands after you open it, and how to find it in your inventory.', make: () => engramClip() },
-  { title: 'Change my shaders', blurb: 'Recolor your armor and weapons.', make: () => shaderClip() },
-  { title: 'Change my emotes', blurb: 'Pick which emotes are on your quick-select wheel.', make: () => emoteClip() },
-  { title: 'Change which stats show on my banner', blurb: 'Choose what other players see on your banner.', make: () => bannerClip() },
+  { title: 'Pick an artifact and its perks', blurb: 'Choose the artifact that fits your build, then fill its 3 tiers.', make: (s) => artifactClip(s.look) },
+  { title: 'Change aspects and fragments', blurb: 'Open your subclass and swap what it does.', make: (s) => subclassClip(s.look) },
+  { title: 'Use a tuning slot', blurb: 'Trade a few points of one stat for another on Tier 5 armor, or balance the lowest ones.', make: (s) => tuningClip(s.look) },
+  { title: 'Open my vault from the Character screen', blurb: 'Store gear fast in vault mode, or open the full vault and filter it.', make: (s) => vaultFromCharacter(s.look) },
+  { title: 'Open my vault in Orbit', blurb: 'Reach your vault from Orbit, between activities, and clear out what you never use.', make: (s) => vaultInOrbit(s.look) },
+  { title: 'Change my attunement', blurb: 'Raise the drop chance of one item from an activity.', make: (s) => attunementClip(s.look) },
+  { title: 'Find what I unpacked from an engram', blurb: 'Where new gear lands after you open it, and how to find it in your inventory.', make: (s) => engramClip(s.look) },
+  { title: 'Change my shaders', blurb: 'Recolor your armor and weapons.', make: (s) => shaderClip(s.look) },
+  { title: 'Change my emotes', blurb: 'Pick which emotes are on your quick-select wheel.', make: (s) => emoteClip(s.look) },
+  { title: 'Change which stats show on my banner', blurb: 'Choose what other players see on your banner.', make: (s) => bannerClip(s.look) },
 ];

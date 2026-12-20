@@ -13,7 +13,7 @@ export interface TradeClipData { sample?: boolean; slot: string; name: string; i
 /** icon: shown on the new loadout slot (the player's subclass, when we know it). */
 export interface LoadoutClipData { sample?: boolean; icon?: string }
 
-export type Key = 'menu' | 'A' | 'B' | 'X' | 'Y' | 'LT' | 'stick' | 'left' | 'right' | 'up' | 'down';
+export type Key = 'menu' | 'A' | 'B' | 'X' | 'Y' | 'LT' | 'RB' | 'stick' | 'left' | 'right' | 'up' | 'down';
 export type Keys = Record<Key, [glyph: string, name: string]>;
 export type St = Record<string, string | number | null>;
 export interface Act { to?: string; key?: Key; label?: string; st?: St }
@@ -24,8 +24,8 @@ type Q = <E extends Element = HTMLElement>(sel: string) => E;
 
 const DPAD = { left: ['◀', 'left on the D-pad'], right: ['▶', 'right on the D-pad'], up: ['▲', 'up on the D-pad'], down: ['▼', 'down on the D-pad'] } satisfies Partial<Keys>;
 const PADS: Record<'xb' | 'ps', Keys> = {
-  xb: { menu: ['☰', 'Menu'], A: ['A', 'A'], B: ['B', 'B'], X: ['X', 'X'], Y: ['Y', 'Y'], LT: ['LT', 'the left trigger (LT)'], stick: ['L', 'left stick'], ...DPAD },
-  ps: { menu: ['≡', 'Options'], A: ['✕', 'Cross'], B: ['○', 'Circle'], X: ['□', 'Square'], Y: ['△', 'Triangle'], LT: ['L2', 'L2'], stick: ['L', 'left stick'], ...DPAD },
+  xb: { menu: ['☰', 'Menu'], A: ['A', 'A'], B: ['B', 'B'], X: ['X', 'X'], Y: ['Y', 'Y'], LT: ['LT', 'the left trigger (LT)'], RB: ['RB', 'RB'], stick: ['L', 'left stick'], ...DPAD },
+  ps: { menu: ['≡', 'Options'], A: ['✕', 'Cross'], B: ['○', 'Circle'], X: ['□', 'Square'], Y: ['△', 'Triangle'], LT: ['L2', 'L2'], RB: ['R1', 'R1'], stick: ['L', 'left stick'], ...DPAD },
 };
 const PAD_KEY = 'lens-pad';
 
@@ -302,6 +302,8 @@ export function playClip(clip: Clip): void {
   }
   function labels() {
     [...list.children].forEach((li, n) => { li.textContent = clip.steps[n].txt(PADS[pad]); li.className = n === i ? 'on' : n < i ? 'done' : ''; });
+    // On a phone the scene stays pinned at the top, so bring the step being shown into view under it.
+    if (playing && matchMedia('(max-width: 899px)').matches) (list.children[i] as HTMLElement | undefined)?.scrollIntoView({ block: 'nearest' });
     dlg.querySelectorAll<HTMLButtonElement>('[data-p]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.p === pad)));
     const p = q<HTMLButtonElement>('[data-c=play]');
     p.textContent = playing ? '❚❚' : '▶︎ Play';

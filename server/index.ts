@@ -15,6 +15,7 @@ import { getManifest, STAT_KEYS } from './manifest.js';
 import type { Targets } from './optimizer.js';
 import { buildPlan, executePlan, getPlan } from './apply.js';
 import { insightFor, startClarity } from './clarity.js';
+import { howtoLook } from './howto.js';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const withError = (text: string) => '/?error=' + encodeURIComponent(text);
@@ -91,7 +92,7 @@ app.get('/api/howto', async (_req, res) => {
       const d = manifest.items[h];
       return { name: d?.name ?? '', icon: d?.icon ?? '', energy: d?.energyCost ?? 0, effect: d?.effect, insight: insightFor(h) };
     };
-    res.json(Object.fromEntries(Object.entries(HOWTO_SAMPLES).map(([k, h]) => [k, pick(h)])));
+    res.json({ ...Object.fromEntries(Object.entries(HOWTO_SAMPLES).map(([k, h]) => [k, pick(h)])), look: howtoLook(manifest) });
   } catch (e) {
     res.status(500).json({ error: (e as Error).message });
   }
