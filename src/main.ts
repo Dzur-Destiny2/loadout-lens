@@ -12,7 +12,7 @@ interface PieceRow { upgradeLevel: number;
 }
 interface Result { totals: Record<StatKey, number>; baseTotals: Record<StatKey, number>; moves: number; setsMet: boolean; combosChecked: number; pieceRows: PieceRow[] }
 interface HowToGet { source?: string; dbUrl: string; guideUrl: string }
-interface Tile { hash: number; name: string; icon: string; effect?: string; energy?: number; done: boolean; label?: string; replaces?: string; link?: string }
+interface Tile { hash: number; name: string; icon: string; effect?: string; energy?: number; done: boolean; label?: string; replaces?: string; link?: string; insight?: string[] }
 interface SynPart { key: string; hash: number; name: string; icon: string; kind: string; count: number; link?: string; uses: string[]; makes: string[] }
 interface Synergy {
   parts: SynPart[];
@@ -24,7 +24,7 @@ interface Synergy {
   inactive: { part: string; what: 'grenade' | 'weapon'; wants: string[]; reason: string; dead: boolean }[];
   damage: { id: 'empower' | 'debuff' | 'surge'; label: string; help: string; parts: string[] }[];
 }
-interface TileLite { hash: number; name: string; icon: string; effect?: string; label?: string; energy?: number; link?: string }
+interface TileLite { hash: number; name: string; icon: string; effect?: string; label?: string; energy?: number; link?: string; insight?: string[] }
 interface Checkup {
   character: { id: string; className: string; light: number };
   characters: { id: string; className: string; light: number }[];
@@ -653,6 +653,21 @@ function cleanText(t: string): string {
   }).replace(/\s+:/g, ':').replace(/\s{2,}/g, ' ');
 }
 
+/**
+ * Clarity's measured numbers, shown exactly as written there, clearly marked as theirs,
+ * with a link to report a mistake to them (their usage rules: d2clarity.com/partnerships).
+ */
+function insightEl(lines: string[]) {
+  return h('details', { className: 'insight' },
+    h('summary', {}, 'Community Insights'),
+    ...lines.map((l) => h('p', {}, l)),
+    h('p', { className: 'insight-src' },
+      'From ', h('a', { href: 'https://d2clarity.com', target: '_blank', rel: 'noopener' }, 'Clarity'),
+      ', not Loadout Lens. Numbers split by | go with 1|2|3 copies. ',
+      h('a', { href: 'https://d2clarity.com/discord', target: '_blank', rel: 'noopener' }, 'Report a mistake to Clarity'), '.'),
+  );
+}
+
 /** One mod / ability / perk: picture, exact in-game name, what it does. */
 function tileEl(t: Tile) {
   const pic = t.icon ? h('img', { className: 'tile-icon', src: t.icon, alt: '', loading: 'lazy' }) : h('div', { className: 'tile-icon blank' }, '?');
@@ -662,6 +677,7 @@ function tileEl(t: Tile) {
       t.label ? h('div', { className: 'tile-label' }, t.label) : null,
       h('div', { className: 'tile-name' }, t.name),
       t.effect ? h('div', { className: 'tile-effect', title: cleanText(t.effect) }, cleanText(t.effect)) : null,
+      t.insight?.length ? insightEl(t.insight) : null,
       t.link ? h('a', { className: 'tile-link', href: t.link, target: '_blank', rel: 'noopener', title: 'Exact numbers in the Destiny Data Compendium' }, 'Numbers ↗') : null,
       t.done ? h('div', { className: 'tile-status ok' }, 'Already set') : t.replaces ? h('div', { className: 'tile-status' }, `Replaces: ${t.replaces}`) : null,
     ),

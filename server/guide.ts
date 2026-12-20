@@ -5,6 +5,7 @@ import type { OptimizeResult } from './optimizer.js';
 import type { ArmorPiece, Inventory } from './profile.js';
 import { statModHash, tuningHash } from './apply.js';
 import type { HowToGet } from './compare.js';
+import { insightFor } from './clarity.js';
 
 /**
  * Beginner step-by-step guide: everything shown with its in-game icon, exact name,
@@ -23,6 +24,8 @@ export interface Tile {
   label?: string;
   /** What it replaces, when changing something. */
   replaces?: string;
+  /** Clarity's Community Insights for it, exactly as written there. */
+  insight?: string[];
 }
 
 /** One material line: "12,300 Glimmer (you have 250,000)". */
@@ -78,7 +81,7 @@ export interface Guide {
 const tile = (manifest: Manifest, hash: number, done: boolean, extra: Partial<Tile> = {}): Tile => {
   const d = manifest.items[hash];
   const isArmorMod = d?.plugCategory?.startsWith('enhancements.');
-  return { hash, name: d?.name || 'Unknown', icon: d?.icon ?? '', effect: d?.effect, energy: isArmorMod ? d?.energyCost : undefined, done, ...extra };
+  return { hash, name: d?.name || 'Unknown', icon: d?.icon ?? '', effect: d?.effect, energy: isArmorMod ? d?.energyCost : undefined, insight: insightFor(hash), done, ...extra };
 };
 
 function costLines(manifest: Manifest, inv: Inventory, list: { hash: number; count: number }[]): Cost[] {

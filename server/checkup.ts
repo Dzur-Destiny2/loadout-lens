@@ -2,6 +2,7 @@ import { ARMOR_SLOTS, SLOT_BY_BUCKET, SLOT_LABEL, WEAPON_SLOTS, type Build, type
 import { ELEMENT_LABEL, MASTERWORK_LEVEL, STAT_KEYS, STAT_LABEL, type Manifest, type StatKey } from './manifest.js';
 import { zeroStats, type Inventory, type Stats } from './profile.js';
 import { analyze, read, type Part, type Synergy } from './synergy.js';
+import { insightFor } from './clarity.js';
 import { COMPENDIUM_HOME, compendiumLink, elementContext, exoticPart, grenadeOf, plugPart, setParts } from './parts.js';
 
 /**
@@ -18,6 +19,8 @@ export interface TileLite {
   label?: string;
   energy?: number;
   link?: string;
+  /** Clarity's Community Insights for it, exactly as written there. */
+  insight?: string[];
 }
 
 export interface Finding {
@@ -69,7 +72,7 @@ const SLOT_MOD_CATEGORY: Partial<Record<Slot, string>> = {
 
 const tileOf = (manifest: Manifest, hash: number, label?: string): TileLite => {
   const d = manifest.items[hash];
-  return { hash, name: d?.name ?? 'Unknown', icon: d?.icon ?? '', effect: d?.effect, label, energy: d?.plugCategory?.startsWith('enhancements.') ? d.energyCost : undefined };
+  return { hash, name: d?.name ?? 'Unknown', icon: d?.icon ?? '', effect: d?.effect, label, energy: d?.plugCategory?.startsWith('enhancements.') ? d.energyCost : undefined, insight: insightFor(hash) };
 };
 
 /** Weapon types a text names, e.g. "Your equipped Hand Cannons ..." -> ["Hand Cannon"]. */
@@ -108,7 +111,7 @@ function modCatalog(manifest: Manifest): CatalogMod[] {
   return mods;
 }
 
-const modTile = (m: CatalogMod): TileLite => ({ hash: m.hash, name: m.name, icon: m.icon, effect: m.effect, energy: m.energy, label: SLOT_LABEL[m.slot], link: compendiumLink('Armor Mods') });
+const modTile = (m: CatalogMod): TileLite => ({ hash: m.hash, name: m.name, icon: m.icon, effect: m.effect, energy: m.energy, label: SLOT_LABEL[m.slot], link: compendiumLink('Armor Mods'), insight: insightFor(m.hash) });
 
 // ---------- Parts for a DIM build (used by the build guide's "Why this build works")
 
