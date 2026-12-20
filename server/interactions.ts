@@ -37,6 +37,8 @@ export const INTERACTIONS: Interaction[] = [
   {
     name: 'Bleak Watcher',
     // Turns your grenade into a Stasis turret. Its shots slow targets; enough of them freeze.
+    // Its kills still count as grenade kills, so grenade-kill perks (Echo of Instability, Facet of
+    // Mending, Facet of Bravery, Ember of Resolve) keep working: it stays a user of your grenade.
     makes: ['slow', 'freeze'],
     uses: ['grenade'],
     source: 'Jason, 2026.12.20',
@@ -60,6 +62,29 @@ export const INTERACTIONS: Interaction[] = [
     // Powered melee hits make you Radiant: the Prismatic way to be Radiant outside a Super.
     makes: ['radiant'],
     uses: ['melee'],
+    source: 'Jason, 2026.12.20',
+  },
+  {
+    name: 'Ascension',
+    // Spends class ability energy in the air: jolts targets and makes you and nearby allies Amplified.
+    makes: ['jolt', 'amplified'],
+    uses: ['classAbility'],
+    source: 'Jason, 2026.12.20',
+  },
+  {
+    name: 'Lightning Surge',
+    // "Slide lock": slide, then charged melee to blink forward. Jolts targets, makes you Amplified and
+    // gives Bolt Charge. Warlock, Arc or Prismatic.
+    makes: ['jolt', 'amplified', 'boltCharge'],
+    uses: ['melee'],
+    source: 'Jason, 2026.12.20',
+  },
+  {
+    name: 'Spark of Frequency',
+    // Makes no Bolt Charge by itself. While Amplified you get more Bolt Charge from your other sources.
+    // Its melee-hit reload boost is a small detail, so it is not a link.
+    makes: [],
+    uses: ['amplified', 'boltCharge'],
     source: 'Jason, 2026.12.20',
   },
 ];

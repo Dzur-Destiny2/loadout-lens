@@ -14,7 +14,7 @@ interface PieceRow { upgradeLevel: number;
 interface Result { totals: Record<StatKey, number>; baseTotals: Record<StatKey, number>; moves: number; setsMet: boolean; combosChecked: number; pieceRows: PieceRow[] }
 interface HowToGet { source?: string; dbUrl: string; guideUrl: string }
 interface Tile { hash: number; name: string; icon: string; effect?: string; energy?: number; done: boolean; label?: string; replaces?: string; link?: string; insight?: string[] }
-interface SynPart { key: string; hash: number; name: string; icon: string; kind: string; count: number; link?: string; uses: string[]; makes: string[] }
+interface SynPart { key: string; hash: number; name: string; icon: string; kind: string; count: number; link?: string; uses: string[]; makes: string[]; fromSuper?: boolean }
 interface Synergy {
   parts: SynPart[];
   keywords: { id: string; label: string; help: string; makers: string[]; sources?: string[]; users: string[] }[];
@@ -511,7 +511,7 @@ function renderSynergy(s: Synergy, title: string, intro: string) {
     .map((k) =>
       h('div', { className: 'feed' },
         h('div', {}, kwChip(s, k.id), h('span', { className: 'small muted' }, ` ${k.help}`)),
-        h('div', { className: 'feed-row' }, h('span', { className: 'feed-label' }, 'Made by'), ...(k.sources ?? []).map((id) => kwChip(s, id)), ...k.makers.map((m) => partChip(part(m)))),
+        h('div', { className: 'feed-row' }, h('span', { className: 'feed-label' }, 'Made by'), ...(k.sources ?? []).map((id) => kwChip(s, id)), ...k.makers.flatMap((m) => [partChip(part(m)), part(m)?.fromSuper ? h('span', { className: 'small muted' }, '(from your Super, not guaranteed)') : null])),
         h('div', { className: 'feed-row' }, h('span', { className: 'feed-label' }, 'Used by'), ...k.users.map((m) => partChip(part(m)))),
       ));
 

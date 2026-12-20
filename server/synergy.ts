@@ -28,6 +28,12 @@ export interface Part {
 export interface PartInfo extends Omit<Part, 'text'> {
   uses: string[];
   makes: string[];
+  /**
+   * What it makes comes from your Super: a Super itself, or a part that only Super kills trigger
+   * (Ember of Combustion, Thread of Binding). It feeds the build, but a Super isn't guaranteed to
+   * make it, so "What feeds what" says so.
+   */
+  fromSuper?: boolean;
 }
 
 /** What the setup has equipped, so text that only applies to another element can be switched off. */
@@ -423,7 +429,8 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
       if (known.superOnly) superActive.push({ part: p.key, text: known.superOnly });
     }
     for (const s of r.stats) statLinks.set(s, [...(statLinks.get(s) ?? []), p.key]);
-    return { ...p, uses: r.uses, makes: r.makes };
+    const fromSuper = r.makes.length > 0 && (p.kind === 'Super' || (r.uses.length > 0 && r.uses.every((u) => u === 'super')));
+    return { ...p, uses: r.uses, makes: r.makes, ...(fromSuper ? { fromSuper } : {}) };
   });
 
   const made = new Set(parts.flatMap((p) => p.makes));

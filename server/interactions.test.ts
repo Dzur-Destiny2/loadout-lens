@@ -18,7 +18,18 @@ const TEXT: Record<string, { kind: string; text: string; partName?: string }> = 
   'Getaway Artist': { kind: 'Exotic armor', partName: 'Getaway Artist: Dynamic Duo', text: '[Grenade] : Convert your Arc grenade into a Arc Soul and become amplified. The Arc Soul functions as an autonomous turret.' },
   'Feed the Void': { kind: 'Aspect', text: 'Defeat a target with any ability to activate Devour. Your Devour effects are improved, restoring additional health and grenade energy.' },
   'Facet of Dawn': { kind: 'Fragment', text: 'Powered melee hits against targets makes you radiant. Powered melee final blows make you and nearby allies radiant.' },
+  'Ascension': { kind: 'Aspect', text: '[Air Move] While airborne, consume your class ability energy to summon your Arc Staff, propelling yourself upward and creating a burst of energy around you that amplifies allies and jolts targets. This ability\'s damage increases with your Class stat when your Class stat is 100 or higher.' },
+  'Lightning Surge': { kind: 'Aspect', text: 'While sliding, activate your charged melee ability to blink forward, calling down lightning strikes that jolt targets as you rematerialize. This ability also makes you amplified and grants Bolt Charge.' },
+  'Spark of Frequency': { kind: 'Fragment', text: 'Melee hits increase your equipped weapon\'s reload speed and stability for a short duration. While amplified, the effects are increased and you gain increased stacks of Bolt Charge from all sources.' },
 };
+
+/** Parts used by the extra checks below (not confirmed rows; the reader handles them). */
+const OTHER: Record<string, { kind: string; text: string }> = {
+  'Echo of Instability': { kind: 'Fragment', text: 'Defeating targets with grenades grants Volatile Rounds to your Void weapons.' },
+  'Ember of Combustion': { kind: 'Fragment', text: 'Final blows with a Solar Super causes targets to ignite and creates a Firesprite.' },
+  'Golden Gun: Marksman': { kind: 'Super', text: 'Summon a precision flaming pistol that scorches and disintegrates targets with Solar Light. Your Golden Gun deals massively increased precision damage, overpenetrates targets, and creates Orbs of Power on precision hits. Benefits from being radiant.' },
+};
+const other = (name: string, i: number): Part => ({ key: `p${i}`, hash: i, name, icon: '', kind: OTHER[name].kind, text: OTHER[name].text, count: 1 });
 
 const part = (name: string, i: number): Part => {
   const t = TEXT[name];
@@ -45,5 +56,25 @@ assert.equal(song.superActive.length, 1);
 // Outside the Super, Facet of Dawn is what makes you Radiant.
 const dawn = analyze([part('Song of Flame', 1), part('Facet of Dawn', 2)]);
 assert.deepEqual(dawn.damage.find((d) => d.id === 'empower')!.parts, ['p2'], 'Facet of Dawn is the Radiant source');
+
+// Slide lock: Lightning Surge makes the Amplified and Bolt Charge that Spark of Frequency needs.
+const slide = analyze([part('Lightning Surge', 1), part('Spark of Frequency', 2)]);
+for (const id of ['amplified', 'boltCharge']) {
+  const k = slide.keywords.find((x) => x.id === id);
+  assert.ok(k && k.makers.includes('p1') && k.users.includes('p2'), `Lightning Surge feeds Spark of Frequency (${id})`);
+}
+// Alone, Spark of Frequency makes no Bolt Charge: it waits on another source.
+assert.ok(analyze([part('Spark of Frequency', 1)]).missing.some((m) => m.id === 'boltCharge'), 'Spark of Frequency needs a Bolt Charge source');
+
+// Bleak Watcher kills count as grenade kills: grenade-kill perks still use your grenade alongside it.
+const bleak = analyze([part('Bleak Watcher', 1), other('Echo of Instability', 2)]);
+assert.ok(bleak.parts.every((p) => p.uses.includes('grenade')), 'Bleak Watcher and Echo of Instability both use your grenade');
+assert.ok(!bleak.inactive.length && !bleak.missing.length, 'nothing in a Bleak Watcher + grenade-kill setup is switched off');
+
+// What a Super leaves behind still feeds the build, marked as not guaranteed.
+const sup = analyze([other('Golden Gun: Marksman', 1), other('Ember of Combustion', 2), part('Facet of Dawn', 3)]);
+assert.ok(sup.parts.find((p) => p.key === 'p1')!.makes.includes('orb') && sup.parts.find((p) => p.key === 'p1')!.fromSuper, 'Marksman orbs: from your Super');
+assert.ok(sup.parts.find((p) => p.key === 'p2')!.makes.includes('firesprite') && sup.parts.find((p) => p.key === 'p2')!.fromSuper, 'Ember of Combustion: from your Super');
+assert.ok(!sup.parts.find((p) => p.key === 'p3')!.fromSuper, 'Facet of Dawn is not from your Super');
 
 console.log(`interactions: ${INTERACTIONS.length} confirmed rows checked`);
