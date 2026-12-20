@@ -63,6 +63,8 @@ export interface KeywordInfo {
   label: string;
   help: string;
   makers: string[];
+  /** Keywords that make this by a game rule, not a perk (Orbs of Power give Armor Charge). */
+  sources: string[];
   users: string[];
 }
 
@@ -291,6 +293,12 @@ export function read(text: string, gate?: Gate): { uses: string[]; makes: string
   // Only text that grows WITH a stat ("damage increases with your Melee stat", "scaled by the
   // enhanced benefit of the Grenade stat"). "A bonus to your Class stat" (Class Font,
   // Radiolaria Breach) gives the stat, it doesn't scale with it.
+  // Data Compendium, Armor Charge: picking up an Orb of Power gives the charge; Charged Up only raises
+  // the maximum stacks. So "increases the maximum ... Armor Charges" needs charge, it doesn't make it.
+  if (/\bmaximum\b[^.]*\barmor charges?\b/.test(t)) {
+    makes.delete('armorCharge');
+    uses.add('armorCharge');
+  }
   const stats = STAT_KEYS.filter((k) => new RegExp(`\\b(?:increases? with|scaled? (?:by|with)|scales with|enhanced benefit of|based on) (?:the |your )?${k === 'weapons' ? 'weapons?' : k} stat\\b`).test(t));
   return { uses: [...uses], makes: [...makes], stats, off, activeMakes };
 }
@@ -422,10 +430,14 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
         label: k.label,
         help: k.help,
         makers: parts.filter((p) => inGroup(p.makes)).map((p) => p.key),
+        // Orbs of Power are always around (any masterworked weapon makes them), so their rules always count.
+        sources: RULES.filter((r) => r.to === k.id && (r.from === 'orb' || satisfies(made, r.from))).map((r) => r.from),
         users: parts.filter((p) => p.uses.includes(k.id)).map((p) => p.key),
       };
     })
-    .filter((k) => k.makers.length && k.users.length);
+    .filter((k) => (k.makers.length || k.sources.length) && k.users.length)
+    // Orbs of Power feed the most, so they lead.
+    .sort((a, b) => Number(b.id === 'orb') - Number(a.id === 'orb'));
 
   const missing = KEYWORDS.filter((k) => !k.free)
     .map((k) => ({ id: k.id, label: k.label, users: parts.filter((p) => p.uses.includes(k.id)).map((p) => p.key) }))
