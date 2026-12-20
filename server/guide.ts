@@ -6,6 +6,7 @@ import type { ArmorPiece, Inventory } from './profile.js';
 import { statModHash, tuningHash } from './apply.js';
 import type { HowToGet } from './compare.js';
 import { insightFor } from './clarity.js';
+import { exoticInfo, type ExoticInfo } from './exotics.js';
 import { artifactDef, brokenReason, rankArtifacts, type ArtifactFit } from './artifacts.js';
 
 /**
@@ -33,6 +34,8 @@ export interface Tile {
 export interface Cost { hash: number; name: string; icon: string; count: number; have: number }
 
 export interface GuideArmor {
+  /** Exotic armor: its perk, Bungie's text and Community Insights. */
+  exotic?: ExoticInfo;
   slot: string;
   name: string;
   icon: string;
@@ -53,6 +56,8 @@ export interface GuideArmor {
 }
 
 export interface GuideWeapon {
+  /** Exotic weapons: perk, Bungie's text, Community Insights, catalyst. */
+  exotic?: ExoticInfo;
   slot: string;
   name: string;
   icon: string;
@@ -155,6 +160,7 @@ export function buildGuide(
       slot: SLOT_LABEL[w.slot],
       name: w.name,
       icon: w.icon,
+      exotic: w.isExotic ? exoticInfo(manifest, w.hash) : undefined,
       screenshot: d?.screenshot,
       typeName: d?.typeName ?? '',
       where: row?.yours?.where,
@@ -214,6 +220,7 @@ export function buildGuide(
         energyUsed,
         energyCapacity: piece.energyCapacity,
         statSwap,
+        exotic: piece.isExotic ? exoticInfo(manifest, piece.hash) : undefined,
         upgrade:
           piece.upgradeLevel < MASTERWORK_LEVEL
             ? {
