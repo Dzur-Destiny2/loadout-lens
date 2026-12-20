@@ -29,13 +29,13 @@ interface Checkup {
   character: { id: string; className: string; light: number };
   characters: { id: string; className: string; light: number }[];
   subclass?: { name: string; icon: string; tiles: TileLite[] };
-  weapons: { slot: string; name: string; icon: string; typeName: string; perks: TileLite[] }[];
+  weapons: { slot: string; name: string; icon: string; typeName: string; perks: TileLite[]; champion?: string }[];
   armor: { slot: string; name: string; icon: string; tier: number; upgradeLevel: number; energyUsed: number; energyCapacity: number; mods: TileLite[] }[];
   artifact: TileLite[];
   stats: Record<StatKey, number>;
   synergy: Synergy;
   findings: { level: 'fix' | 'improve' | 'info'; title: string; detail: string; tiles?: TileLite[] }[];
-  champions: { type: string; covered: { what: string; via: string }[]; idle: { perk: string; needs: string }[] }[];
+  champions: { type: string; covered: { what: string; via: string }[] }[];
   compendium: { home: string; mechanics: string };
 }
 interface Cost { hash: number; name: string; icon: string; count: number; have: number }
@@ -596,13 +596,12 @@ function renderCheckup(out: HTMLElement, c: Checkup): void {
 
     h('section', { className: 'card' },
       h('h2', {}, 'Champions'),
-      h('p', { className: 'small muted' }, 'Champions are tough enemies in harder activities that you have to stun. Every weapon has its own built-in champion stun, so you are never left with nothing. Loadout Lens can\'t read which type each weapon stuns yet. Below is the extra help your artifact perks and exotics give.'),
+      h('p', { className: 'small muted' }, 'Champions are tough enemies in harder activities that you have to stun. Every weapon stuns one kind on its own, built in. You don\'t need artifact perks for this. Here is what your equipped weapons cover.'),
       h('div', { className: 'champs' }, ...c.champions.map((ch) =>
         h('div', { className: `champ ${ch.covered.length ? 'ok' : ''}` },
           h('div', { className: 'champ-head' }, ch.covered.length ? '✓ ' : '', h('strong', {}, ch.type)),
           ...ch.covered.map((v) => h('div', { className: 'small' }, `${v.what} (${v.via})`)),
-          !ch.covered.length ? h('div', { className: 'small muted' }, 'No extra help from your artifact or exotics. Your weapons\' own stuns still work.') : null,
-          ...ch.idle.map((i) => h('div', { className: 'small muted' }, `${i.perk} would work with a ${i.needs}.`)),
+          !ch.covered.length ? h('div', { className: 'small muted' }, 'None of your equipped weapons stun these. See Suggestions for ones you own.') : null,
         ))),
       h('p', { className: 'small muted' }, 'How champions, buffs and debuffs work in detail: ', h('a', { href: c.compendium.mechanics, target: '_blank', rel: 'noopener' }, 'Game Mechanics in the Data Compendium'), '.'),
     ),
@@ -614,7 +613,7 @@ function renderCheckup(out: HTMLElement, c: Checkup): void {
       h('div', { className: 'weapon-cards' }, ...c.weapons.map((w) =>
         h('article', { className: 'weapon-card' },
           h('div', { className: 'tile-label' }, w.slot),
-          h('div', { className: 'armor-piece' }, icon(w.icon), h('div', {}, h('div', { className: 'piece-name' }, w.name), h('div', { className: 'small muted' }, w.typeName))),
+          h('div', { className: 'armor-piece' }, icon(w.icon), h('div', {}, h('div', { className: 'piece-name' }, w.name), h('div', { className: 'small muted' }, w.typeName), w.champion ? h('div', { className: 'small' }, `Stuns ${w.champion} Champions`) : null)),
           w.perks.length ? h('div', { className: 'tiles one-col' }, ...w.perks.map(liteTile)) : null,
         ))),
       h('h3', {}, 'Armor'),

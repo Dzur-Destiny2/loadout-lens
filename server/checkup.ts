@@ -1,5 +1,5 @@
 import { ARMOR_SLOTS, SLOT_BY_BUCKET, SLOT_LABEL, WEAPON_SLOTS, type Build, type Slot } from './dim.js';
-import { ELEMENT_LABEL, MASTERWORK_LEVEL, STAT_KEYS, STAT_LABEL, type Manifest, type StatKey } from './manifest.js';
+import { ELEMENT_LABEL, MASTERWORK_LEVEL, STAT_KEYS, STAT_LABEL, type Champion, type Manifest, type StatKey } from './manifest.js';
 import { zeroStats, type Inventory, type Stats } from './profile.js';
 import { analyze, read, type Part, type Synergy } from './synergy.js';
 import { insightFor } from './clarity.js';
@@ -32,21 +32,16 @@ export interface Finding {
 }
 
 export interface ChampionCheck {
-  type: 'Barrier' | 'Overload' | 'Unstoppable';
-  /**
-   * Extra stuns from artifact perks and exotic perks. Every weapon also has its own built-in
-   * stun, which Bungie's data does not expose, so an empty list does NOT mean you can't stun it.
-   */
+  type: Champion;
+  /** Equipped weapons that stun it. The stun is built into each weapon (manifest `breaker`). */
   covered: { what: string; via: string }[];
-  /** Perks that would stun it if you equipped the weapon they name. */
-  idle: { perk: string; needs: string }[];
 }
 
 export interface Checkup {
   character: { id: string; className: string; light: number };
   characters: { id: string; className: string; light: number }[];
   subclass?: { name: string; icon: string; tiles: TileLite[] };
-  weapons: { slot: string; name: string; icon: string; typeName: string; perks: TileLite[] }[];
+  weapons: { slot: string; name: string; icon: string; typeName: string; perks: TileLite[]; champion?: Champion }[];
   armor: { slot: string; name: string; icon: string; tier: number; upgradeLevel: number; energyUsed: number; energyCapacity: number; mods: TileLite[] }[];
   artifact: TileLite[];
   stats: Stats;
@@ -60,11 +55,9 @@ const WEAPON_TYPES = [
   'Linear Fusion Rifle', 'Auto Rifle', 'Bow', 'Fusion Rifle', 'Glaive', 'Grenade Launcher', 'Hand Cannon', 'Machine Gun',
   'Pulse Rifle', 'Rocket Launcher', 'Scout Rifle', 'Shotgun', 'Sidearm', 'Sniper Rifle', 'Submachine Gun', 'Sword', 'Trace Rifle',
 ];
-const CHAMPIONS: { type: ChampionCheck['type']; re: RegExp }[] = [
-  { type: 'Barrier', re: /barrier|shield-piercing/i },
-  { type: 'Overload', re: /overload|disrupt/i },
-  { type: 'Unstoppable', re: /unstoppable|stagger/i },
-];
+const CHAMPION_TYPES: Champion[] = ['Barrier', 'Overload', 'Unstoppable'];
+/** Text of a perk that stuns Champions ("stun Barrier Champions", "Strong against [Stagger] Unstoppable"). */
+const CHAMPION_TEXT = /\b(Barrier|Overload|Unstoppable) Champions?\b|\[(Shield-Piercing|Disruption|Stagger)\]/i;
 const SLOT_MOD_CATEGORY: Partial<Record<Slot, string>> = {
   helmet: 'enhancements.v2_head',
   arms: 'enhancements.v2_arms',
@@ -140,7 +133,7 @@ export function buildSynergy(build: Build, manifest: Manifest, setRequirements: 
   const plugs = (build.subclass?.plugs ?? []).map((p) => p.hash);
   // Weapon elements only count when the build lists a weapon for every slot.
   const weapons = build.weapons.length >= 3 ? build.weapons.map((w) => w.hash) : undefined;
-  return analyze(parts, { ...elementContext(manifest, grenadeOf(manifest, plugs), weapons), whose: 'build' });
+  return analyze(parts, { ...elementContext(manifest, grenadeOf(manifest, plugs), weapons, plugs), whose: 'build' });
 }
 
 // ---------- Checkup for a character's current setup
@@ -184,7 +177,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
         perks.push({ ...tileOf(manifest, h, cat === 'origins' ? 'Origin trait' : 'Perk'), link: part.link });
       }
       if (w.isExotic) parts.push(...exoticPart(manifest, w.hash));
-      return { slot: SLOT_LABEL[SLOT_BY_BUCKET[w.bucket]], name: w.name, icon: w.icon, typeName: manifest.items[w.hash]?.typeName ?? '', perks };
+      return { slot: SLOT_LABEL[SLOT_BY_BUCKET[w.bucket]], name: w.name, icon: w.icon, typeName: manifest.items[w.hash]?.typeName ?? '', perks, champion: manifest.items[w.hash]?.breaker };
     });
 
   // Armor
@@ -244,7 +237,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
 
   const weaponHashes = equipped.filter((i) => i.itemType === 3 && WEAPON_SLOTS.includes(SLOT_BY_BUCKET[i.bucket])).map((i) => i.hash);
   const grenade = grenadeOf(manifest, (sub?.sockets ?? []).filter((h): h is number => !!h));
-  const synergy = analyze(parts, elementContext(manifest, grenade, weaponHashes.length >= 3 ? weaponHashes : undefined));
+  const synergy = analyze(parts, elementContext(manifest, grenade, weaponHashes.length >= 3 ? weaponHashes : undefined, (sub?.sockets ?? []).filter((h): h is number => !!h)));
   const nameOf = (key: string) => synergy.parts.find((p) => p.key === key)?.name ?? key;
   const made = new Set(synergy.parts.flatMap((p) => p.makes));
   const used = new Set(synergy.parts.flatMap((p) => p.uses));
@@ -363,12 +356,12 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     });
   }
 
-  // 6. Artifact perks for weapons you are not using, and extra champion stuns they give.
+  // 6. Artifact perks for weapons you are not using. Champion stuns are built into weapons now,
+  // so artifact perks that stun Champions are neither suggested nor counted.
   const typesEquipped = new Set(weapons.map((w) => w.typeName));
-  const champions: ChampionCheck[] = CHAMPIONS.map((c) => ({ type: c.type, covered: [], idle: [] }));
   for (const h of art?.perks ?? []) {
     const d = manifest.items[h];
-    if (!d?.effect) continue;
+    if (!d?.effect || CHAMPION_TEXT.test(d.effect)) continue;
     const text = `${d.name}. ${d.effect}`;
     const named = typesIn(text);
     const generic = /\bweapons?\b/i.test(text.replace(new RegExp(WEAPON_TYPES.join('s?|'), 'gi'), ''));
@@ -376,22 +369,36 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     if (named.length && !usable.length && !generic) {
       findings.push({ level: 'improve', title: `${d.name} is doing nothing right now`, detail: `It needs a ${named.join(' or ')}, and you have none equipped. Equip one, or swap this perk for something you use.`, tiles: [tileOf(manifest, h, 'Artifact perk')] });
     }
-    for (const c of CHAMPIONS) {
-      if (!c.re.test(d.effect)) continue;
-      const check = champions.find((x) => x.type === c.type)!;
-      if (usable.length) for (const t of usable) check.covered.push({ what: weapons.find((w) => w.typeName === t)!.name, via: d.name });
-      else if (/kinetic weapon/i.test(d.effect) && weapons.some((w) => w.slot === 'Kinetic')) check.covered.push({ what: weapons.find((w) => w.slot === 'Kinetic')!.name, via: d.name });
-      else if (named.length) check.idle.push({ perk: d.name, needs: named.join(' or ') });
-      else check.covered.push({ what: 'Abilities or any weapon', via: d.name });
-    }
   }
-  // Exotic weapons with their own champion perk.
-  for (const w of equipped.filter((e) => e.itemType === 3 && e.isExotic)) {
-    const text = (manifest.items[w.hash]?.intrinsics ?? []).map((h) => manifest.items[h]?.effect ?? '').join(' ');
-    for (const c of CHAMPIONS) if (c.re.test(text)) champions.find((x) => x.type === c.type)!.covered.push({ what: w.name, via: 'its exotic perk' });
+
+  // Champions: each weapon stuns one kind on its own (manifest `breaker`).
+  const champions: ChampionCheck[] = CHAMPION_TYPES.map((type) => ({
+    type,
+    covered: weapons.filter((w) => w.champion === type).map((w) => ({ what: w.name, via: `${w.slot}, built in` })),
+  }));
+  const missing = champions.filter((c) => !c.covered.length).map((c) => c.type);
+  for (const type of missing) {
+    // Weapons they own (any character or the vault) that stun it, strongest first, one per name.
+    const seen = new Set<string>();
+    const options = inv.items
+      .filter((i) => i.itemType === 3 && !(i.location === id && i.equipped) && manifest.items[i.hash]?.breaker === type)
+      .sort((a, b) => b.power - a.power)
+      .filter((i) => (seen.has(i.name) ? false : (seen.add(i.name), true)))
+      .slice(0, 4);
+    findings.push({
+      level: 'info',
+      title: `Nothing you have equipped stuns ${type} Champions`,
+      detail: options.length
+        ? `Champions only show up in harder activities. Each weapon stuns one kind on its own, shown on its card. If the activity has ${type} Champions, equip one of these:`
+        : `Champions only show up in harder activities. Each weapon stuns one kind on its own, shown on its card. None of your weapons stun ${type} Champions yet.`,
+      tiles: options.map((i) => ({
+        hash: i.hash,
+        name: i.name,
+        icon: i.icon,
+        label: `${manifest.items[i.hash]?.typeName ?? 'Weapon'} · ${i.location === 'vault' ? 'in your vault' : i.location === id ? 'in your inventory' : 'on another character'}`,
+      })),
+    });
   }
-  // No "nothing can stun" warning: every weapon has a built-in champion stun, and Bungie's
-  // data doesn't say which type, so the app can't know you're uncovered (private issue #1).
 
   // 7. Artifact points.
   if (art && inv.artifactLevel > art.pointsUsed) {

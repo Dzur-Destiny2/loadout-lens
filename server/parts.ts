@@ -143,7 +143,7 @@ export function grenadeOf(manifest: Manifest, plugs: number[]): number | undefin
 }
 
 /** weaponHashes: pass only when every weapon slot is known, or element checks on weapons are skipped. */
-export function elementContext(manifest: Manifest, grenadeHash: number | undefined, weaponHashes?: number[]): Context {
+export function elementContext(manifest: Manifest, grenadeHash: number | undefined, weaponHashes?: number[], subclassPlugs?: number[]): Context {
   const g = grenadeHash ? manifest.items[grenadeHash] : undefined;
   // Prismatic: Transcendence swaps in a two-element grenade (e.g. Freezing Singularity is Void and Stasis).
   const cls = g?.plugCategory?.match(/^(\w+)\.prism\.grenades$/)?.[1];
@@ -154,5 +154,6 @@ export function elementContext(manifest: Manifest, grenadeHash: number | undefin
     grenade: g ? { name: g.name, element: g.element, transcendence: tg && tElements.length ? { name: tg.name, elements: tElements } : undefined } : undefined,
     weapons: weapons && weapons.length === weaponHashes!.length ? weapons : undefined,
     grenadeStems: grenadeStems(manifest),
+    abilities: [...new Set((subclassPlugs ?? []).map((h) => manifest.items[h]?.element).filter((e): e is Element => !!e))],
   };
 }
