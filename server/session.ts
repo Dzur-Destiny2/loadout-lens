@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
-import { env, ROOT } from './env.js';
+import { env, DATA_DIR } from './env.js';
 
 /**
  * One session per visitor, so everyone signs in with their own Bungie account.
@@ -40,8 +40,8 @@ export interface Session {
 const COOKIE = 'll_session';
 const MAX_AGE_S = 90 * 24 * 3600; // Bungie refresh tokens last about 90 days
 const MAX_SESSIONS = 5000;
-const FILE = path.join(ROOT, '.sessions.json');
-const KEY_FILE = path.join(ROOT, '.session-key');
+const FILE = path.join(DATA_DIR, '.sessions.json');
+const KEY_FILE = path.join(DATA_DIR, '.session-key');
 
 const sessions = new Map<string, Session>();
 const store = new AsyncLocalStorage<{ session: Session; res: Response }>();
