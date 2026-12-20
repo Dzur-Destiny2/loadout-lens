@@ -1,4 +1,5 @@
 import { playClip, socketClip, tradeClip, type ClipMod } from './clips.js';
+import { GROUP_LINKS, HOWTOS, type Samples } from './howto.js';
 
 // ---------- Types (mirror server/compare.ts) ----------
 type StatKey = 'weapons' | 'health' | 'class' | 'grenade' | 'super' | 'melee';
@@ -118,7 +119,16 @@ function renderSignedOut(): void {
       h('p', { className: 'muted' }, 'Sign in with your Bungie account so Loadout Lens can see your characters, gear and vault. It does not change anything unless you ask it to.'),
       h('a', { className: 'button', href: '/auth/login' }, 'Sign in with Bungie'),
     ),
+    h('nav', { className: 'mode-tabs' }, howToTab()),
   );
+}
+
+/** Opens the "How do I…?" clip list. Sits with the mode tabs; it opens a pop-up rather than switching views. */
+function howToTab() {
+  const b = h('button', { className: 'mode-tab', type: 'button' }, '▶ How do I…?');
+  b.setAttribute('aria-haspopup', 'dialog');
+  b.addEventListener('click', openHowTo);
+  return b;
 }
 
 // ---------- Signed in ----------
@@ -185,7 +195,7 @@ function renderAccount(acc: AccountResponse): void {
         return card;
       }),
     ),
-    h('nav', { className: 'mode-tabs' }, tabBuild, tabCheck),
+    h('nav', { className: 'mode-tabs' }, tabBuild, tabCheck, howToTab()),
     buildView,
     checkView,
   );
@@ -1054,6 +1064,48 @@ if (redirectError) {
 
 load();
 
+
+// "How do I…?": every how-to clip, from a button next to the mode tabs (also on the signed-out page). Plays with sample gear, so no sign-in needed.
+let howtoSamples: Promise<Samples> | undefined;
+function openHowTo() {
+  howtoSamples ??= fetch('/api/howto').then((r) => (r.ok ? r.json() : Promise.reject(new Error('Could not load the sample gear.'))));
+  const dlg = h('dialog', { className: 'clip howto' });
+  const close = h('button', { type: 'button', className: 'cl-x', ariaLabel: 'Close' }, '✕');
+  close.addEventListener('click', () => dlg.close());
+  const list = h('ul', { className: 'howto-list' }, ...HOWTOS.map((t) => {
+    if (!t.make) return h('li', { className: 'soon' }, h('div', {}, h('b', {}, t.title), h('p', {}, t.blurb)), h('span', { className: 'howto-soon' }, 'Coming soon'));
+    const play = h('button', { type: 'button' }, '▶ Play');
+    play.addEventListener('click', async () => {
+      play.disabled = true;
+      try {
+        const clip = t.make!(await howtoSamples!);
+        dlg.close();
+        playClip(clip);
+      } catch (e) {
+        howtoSamples = undefined;
+        play.textContent = 'Could not load. Try again';
+      } finally {
+        play.disabled = false;
+      }
+    });
+    return h('li', {}, h('div', {}, h('b', {}, t.title), h('p', {}, t.blurb)), play);
+  }));
+  const suggest = document.querySelector<HTMLAnchorElement>('#suggest');
+  const foot = h('p', { className: 'howto-foot' }, 'These clips use sample gear. In a build guide, the same clips use your own armor. ',
+    suggest && !suggest.hidden ? h('a', { href: suggest.href, target: '_blank', rel: 'noopener' }, 'Tell us what was unclear, or which clip to make next.') : '');
+  const groups = h('div', { className: 'howto-groups' },
+    h('h4', {}, 'Find people to play with'),
+    h('p', { className: 'howto-foot' }, 'Public communities, not run by Loadout Lens. Links open in a new tab.'),
+    h('ul', { className: 'howto-list' }, ...GROUP_LINKS.map((g) => h('li', {},
+      h('div', {}, h('b', {}, g.name), h('p', {}, g.blurb)),
+      h('a', { className: 'howto-link', href: g.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗'),
+    ))),
+  );
+  dlg.append(h('div', { className: 'cl-head' }, h('h3', {}, 'How do I…?'), close), list, foot, groups);
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+}
 
 // The "Suggest an idea" link appears only when the server has somewhere to send it (SUGGEST_URL).
 fetch('/api/config')

@@ -11,7 +11,7 @@ import { fetchBuild, parseShareId, type Build } from './dim.js';
 import { getInventory, clearInventoryCache } from './profile.js';
 import { compare } from './compare.js';
 import { checkup } from './checkup.js';
-import { STAT_KEYS } from './manifest.js';
+import { getManifest, STAT_KEYS } from './manifest.js';
 import type { Targets } from './optimizer.js';
 import { buildPlan, executePlan, getPlan } from './apply.js';
 import { startClarity } from './clarity.js';
@@ -74,6 +74,24 @@ app.post('/auth/logout', sameOrigin, (_req, res) => {
 /** Public settings for the page (where the "Suggest an idea" button goes). */
 app.get('/api/config', (_req, res) => {
   res.json({ suggestUrl: process.env.SUGGEST_URL?.trim() || null });
+});
+
+/**
+ * Sample gear for the "How do I…?" clips, so they play for anyone, signed in or not.
+ * Real names, icons and energy costs from Bungie's item data.
+ */
+const HOWTO_SAMPLES = { armor: 3070357340, grenadeMod: 1435557120, minorGrenadeMod: 4021790309, firepower: 2485657760, kickstart: 4182064480 };
+app.get('/api/howto', async (_req, res) => {
+  try {
+    const manifest = await getManifest();
+    const pick = (h: number) => {
+      const d = manifest.items[h];
+      return { name: d?.name ?? '', icon: d?.icon ?? '', energy: d?.energyCost ?? 0, effect: d?.effect };
+    };
+    res.json(Object.fromEntries(Object.entries(HOWTO_SAMPLES).map(([k, h]) => [k, pick(h)])));
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
 });
 
 app.get('/api/account', async (_req, res) => {
