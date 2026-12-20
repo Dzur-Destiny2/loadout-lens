@@ -119,7 +119,16 @@ function renderSignedOut(): void {
       h('p', { className: 'muted' }, 'Sign in with your Bungie account so Loadout Lens can see your characters, gear and vault. It does not change anything unless you ask it to.'),
       h('a', { className: 'button', href: '/auth/login' }, 'Sign in with Bungie'),
     ),
+    h('nav', { className: 'mode-tabs' }, howToTab()),
   );
+}
+
+/** Opens the "How do I…?" clip list. Sits with the mode tabs; it opens a pop-up rather than switching views. */
+function howToTab() {
+  const b = h('button', { className: 'mode-tab', type: 'button' }, '▶ How do I…?');
+  b.setAttribute('aria-haspopup', 'dialog');
+  b.addEventListener('click', openHowTo);
+  return b;
 }
 
 // ---------- Signed in ----------
@@ -186,7 +195,7 @@ function renderAccount(acc: AccountResponse): void {
         return card;
       }),
     ),
-    h('nav', { className: 'mode-tabs' }, tabBuild, tabCheck),
+    h('nav', { className: 'mode-tabs' }, tabBuild, tabCheck, howToTab()),
     buildView,
     checkView,
   );
@@ -1056,7 +1065,7 @@ if (redirectError) {
 load();
 
 
-// "How do I…?": every how-to clip, from the header on any page. Plays with sample gear, so no sign-in needed.
+// "How do I…?": every how-to clip, from a button next to the mode tabs (also on the signed-out page). Plays with sample gear, so no sign-in needed.
 let howtoSamples: Promise<Samples> | undefined;
 function openHowTo() {
   howtoSamples ??= fetch('/api/howto').then((r) => (r.ok ? r.json() : Promise.reject(new Error('Could not load the sample gear.'))));
@@ -1089,7 +1098,6 @@ function openHowTo() {
   document.body.append(dlg);
   dlg.showModal();
 }
-document.querySelector('#howto')?.addEventListener('click', openHowTo);
 
 // The "Suggest an idea" link appears only when the server has somewhere to send it (SUGGEST_URL).
 fetch('/api/config')

@@ -27,9 +27,6 @@ body {
 }
 .top h1 { margin: 0; font-size: 18px; letter-spacing: 0.08em; text-transform: uppercase; }
 .tagline { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
-.top-actions { display: flex; gap: 14px; align-items: center; }
-.howto-btn { font: inherit; font-size: 14px; color: var(--text, #eaf0ff); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
-.howto-btn:hover, .howto-btn:focus-visible { border-color: #5ad1ff; }
 dialog.howto { width: min(640px, calc(100vw - 24px)); }
 .howto-list { list-style: none; margin: 0; padding: 16px; display: grid; gap: 10px; }
 .howto-list li { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border: 1px solid #1d2647; border-radius: 10px; }
@@ -302,6 +299,7 @@ details.advanced > summary {
   padding: 10px 18px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel);
   color: var(--muted); font-weight: 600; cursor: pointer; font-size: 15px;
 }
+.mode-tabs .mode-tab { min-width: 184px; text-align: center; }
 .mode-tab.active { background: var(--accent); color: #1a1408; border-color: var(--accent); }
 .char-pick .mode-tab { font-size: 13px; padding: 6px 14px; }
 
