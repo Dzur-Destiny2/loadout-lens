@@ -169,6 +169,14 @@ export async function getInventory(force = false): Promise<{ inv: Inventory; man
       const avail: Record<number, number[]> = {};
       for (const [idx, plugs] of Object.entries<any>(reusable[item.itemInstanceId]?.plugs ?? {}))
         avail[Number(idx)] = plugs.map((x: any) => x.plugItemHash);
+      // Aspects, fragments, Supers and abilities come from plug sets (unlocked per character or account).
+      (def.plugSets ?? []).forEach((set, idx) => {
+        if (!set || avail[idx]?.length) return;
+        const unlocked = [...(p.characterPlugSets?.data?.[location]?.plugs?.[set] ?? []), ...(p.profilePlugSets?.data?.plugs?.[set] ?? [])]
+          .filter((x: any) => x.canInsert !== false && x.enabled !== false)
+          .map((x: any) => x.plugItemHash as number);
+        if (unlocked.length) avail[idx] = [...new Set(unlocked)];
+      });
       (subclasses[location] ??= []).push({
         instanceId: item.itemInstanceId,
         hash: item.itemHash,

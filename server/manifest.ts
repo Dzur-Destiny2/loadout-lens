@@ -13,7 +13,7 @@ import { BungieError } from './bungie.js';
 const DIR = path.join(DATA_DIR, '.manifest');
 const SLIM_FILE = path.join(DIR, 'slim.json');
 /** Bump when the slim format changes, so old copies are rebuilt. */
-const SLIM_FORMAT = 9;
+const SLIM_FORMAT = 10;
 
 export type Element = 'kinetic' | 'arc' | 'solar' | 'void' | 'stasis' | 'strand';
 export const ELEMENTS: Element[] = ['kinetic', 'arc', 'solar', 'void', 'stasis', 'strand'];
@@ -71,6 +71,8 @@ export interface ItemDef {
   effect?: string;
   /** Exotic armor and weapons: the plugs holding their exotic perk (their effect text is the perk). */
   intrinsics?: number[];
+  /** Subclasses: the plug set behind each socket (0 = none), to read which options you have unlocked. */
+  plugSets?: number[];
   /** Armor mods whose extra copies do nothing ("Equipping additional copies of this mod provides no benefit"). */
   noStack?: boolean;
   /** Large in-game picture (weapons, armor). */
@@ -225,6 +227,7 @@ async function buildSlim(version: string, paths: Record<string, string>): Promis
       effect: effectOf(d),
       // Subclasses: their element (none for Prismatic, which Bungie marks Kinetic).
       element: d.itemType === 3 ? DAMAGE_TYPE[d.defaultDamageType] : d.itemType === 16 && d.talentGrid?.hudDamageType !== 1 ? DAMAGE_TYPE[d.talentGrid?.hudDamageType] : undefined,
+      plugSets: d.itemType === 16 && d.sockets ? d.sockets.socketEntries.map((e: any) => e.reusablePlugSetHash || 0) : undefined,
       noStack: (d.tooltipNotifications ?? []).some((t: any) => /provides no benefit/i.test(t.displayString ?? '')) || undefined,
       screenshot: (d.itemType === 2 || d.itemType === 3) && d.screenshot ? `https://www.bungie.net${d.screenshot}` : undefined,
       source:

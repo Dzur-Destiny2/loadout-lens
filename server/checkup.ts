@@ -1,7 +1,7 @@
 import { ARMOR_SLOTS, SLOT_BY_BUCKET, SLOT_LABEL, WEAPON_SLOTS, type Build, type Slot } from './dim.js';
 import { ELEMENT_LABEL, MASTERWORK_LEVEL, STAT_KEYS, STAT_LABEL, type Champion, type Element, type Manifest, type StatKey } from './manifest.js';
 import { zeroStats, type Inventory, type Stats } from './profile.js';
-import { analyze, read, type Part, type Synergy } from './synergy.js';
+import { analyze, BUFF_BY_SUPER, read, satisfies, SUPER_PICKS, type Part, type Synergy } from './synergy.js';
 import { insightFor } from './clarity.js';
 import { COMPENDIUM_HOME, compendiumLink, elementContext, exoticPart, grenadeOf, plugPart, setParts } from './parts.js';
 import { artifactDef, brokenReason, rankArtifacts, summary, type ArtifactFit, type ArtifactSummary } from './artifacts.js';
@@ -231,6 +231,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
 
   // Artifact
   const art = inv.artifacts[id];
+  const artDef = artifactDef(manifest, art?.hash);
   const artifact: TileLite[] = [];
   for (const h of art?.perks ?? []) {
     const part = plugPart(manifest, h);
@@ -248,6 +249,60 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
   const equippedModNames = new Set([...equippedMods].map((h) => manifest.items[h]?.name));
   const mods = modCatalog(manifest);
 
+  // Where a missing resource could come from on this character, closest first: the subclass you are
+  // on (aspects, fragments, abilities you have unlocked), your artifact, exotics you own. Then what needs
+  // a bigger change: another subclass or another artifact.
+  const subElement = sub ? manifest.items[sub.hash]?.element : undefined;
+  const classType = sub ? manifest.items[sub.hash]?.classType : undefined;
+  const equippedHashes = new Set<number>([...(sub?.sockets ?? []).filter((h): h is number => !!h), ...(art?.perks ?? [])]);
+  const makesIt = (text: string | undefined, need: string) => !!text && satisfies(new Set(read(text).makes), need);
+  const waysToMake = (need: string) => {
+    const pick = (hashes: number[], label: (h: number) => string) => {
+      const seen = new Set<string>();
+      return hashes
+        .filter((h) => !equippedHashes.has(h) && makesIt(plugPart(manifest, h)?.text, need))
+        .filter((h) => { const n = manifest.items[h].name; return seen.has(n) ? false : (seen.add(n), true); })
+        .map((h) => ({ ...tileOf(manifest, h, label(h)) }));
+    };
+    const subclass = pick([...new Set(Object.values(sub?.available ?? {}).flat())], (h) => `${sub!.name} · ${plugPart(manifest, h)?.kind ?? 'Option'}`).slice(0, 4);
+    const artifact = artDef ? pick(artDef.tiers.flatMap((t) => t.perks).filter((h) => !brokenReason(manifest, h)), () => `${artDef.name} · Artifact perk`).slice(0, 3) : [];
+    const exoticSeen = new Set<string>();
+    const exotics = inv.items
+      .filter((i) => i.itemType === 2 && i.isExotic && (i.classType === classType || i.classType === 3) && !(i.location === id && i.equipped))
+      .filter((i) => (exoticSeen.has(i.name) ? false : (exoticSeen.add(i.name), true)))
+      .filter((i) => exoticPart(manifest, i.hash).some((p) => makesIt(p.text, need)))
+      .slice(0, 3)
+      .map((i) => ({ hash: i.hash, name: i.name, icon: i.icon, label: `Exotic · ${i.location === 'vault' ? 'in your vault' : 'you own it'}` }));
+    const otherSubclasses = (inv.subclasses[id] ?? [])
+      .filter((s) => !s.equipped)
+      .map((s) => ({ s, names: pick([...new Set(Object.values(s.available).flat())], () => '').map((t) => t.name).slice(0, 2) }))
+      .filter((x) => x.names.length)
+      .map((x) => `${x.s.name}: ${x.names.join(', ')}`);
+    const otherArtifacts = (manifest.artifacts ?? [])
+      .filter((a) => a.hash !== artDef?.hash)
+      .map((a) => ({ a, names: pick(a.tiers.flatMap((t) => t.perks).filter((h) => !brokenReason(manifest, h)), () => '').map((t) => t.name).slice(0, 2) }))
+      .filter((x) => x.names.length)
+      .map((x) => `${x.a.name}: ${x.names.join(', ')}`);
+    // Facet of Purpose and the like: the right Super element turns it into this buff.
+    let superSwap: { facet: string; element: Element; tiles: TileLite[] } | undefined;
+    const wantEl = (Object.entries(BUFF_BY_SUPER) as [Element, string][]).find(([, b]) => b === need)?.[0];
+    if (wantEl && sub) {
+      const subPlugs = [...(sub.sockets ?? []).filter((h): h is number => !!h), ...Object.values(sub.available).flat()];
+      const facet = subPlugs.find((h) => SUPER_PICKS.test(manifest.items[h]?.effect ?? ''));
+      const curSuper = (sub.sockets ?? []).map((h) => (h ? manifest.items[h] : undefined)).find((d) => /\.supers$/.test(d?.plugCategory ?? ''));
+      if (facet && curSuper?.element !== wantEl) {
+        const seenS = new Set<string>();
+        const supers = Object.values(sub.available).flat()
+          .filter((h) => /\.supers$/.test(manifest.items[h]?.plugCategory ?? '') && manifest.items[h].element === wantEl)
+          .filter((h) => (seenS.has(manifest.items[h].name) ? false : (seenS.add(manifest.items[h].name), true)));
+        if (supers.length) superSwap = { facet: manifest.items[facet].name, element: wantEl, tiles: supers.slice(0, 2).map((h) => tileOf(manifest, h, `${sub.name} · Super`)) };
+      }
+    }
+    // Drop the facet from the plain list when it only works after a Super swap; the swap line explains it.
+    const plain = superSwap ? subclass.filter((t) => t.name !== superSwap!.facet) : subclass;
+    return { subclass: plain, superSwap, artifact, exotics, otherSubclasses, otherArtifacts };
+  };
+
   // 1. Something is waiting on a resource nothing makes.
   // Fragments, mods, artifact perks and set bonuses are picked for their effect, so one with nothing
   // to work with is a real problem. Supers, grenades, aspects and exotics just miss a bonus.
@@ -255,20 +310,40 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
   for (const m of synergy.missing) {
     const kindOf = (k: string) => synergy.parts.find((p) => p.key === k)?.kind ?? '';
     if (!m.users.some((k) => CHOSEN.test(kindOf(k)))) {
-      findings.push({ level: 'info', title: `${m.users.map(nameOf).join(', ')} ${m.users.length > 1 ? 'get' : 'gets'} a bonus from ${m.label}`, detail: `Nothing you have equipped makes ${m.label}, so that part of ${m.users.length > 1 ? 'them' : 'it'} is not being used. Worth knowing, not a problem.` });
+      const near = waysToMake(m.id);
+      const closest = [...(near.superSwap ? [`${near.superSwap.tiles[0].name} (then ${near.superSwap.facet} makes it)`] : []), ...near.subclass.map((t) => t.name), ...near.artifact.map((t) => t.name)].slice(0, 3);
+      findings.push({ level: 'info', title: `${m.users.map(nameOf).join(', ')} ${m.users.length > 1 ? 'get' : 'gets'} a bonus from ${m.label}`, detail: `Nothing you have equipped makes ${m.label}, so that part of ${m.users.length > 1 ? 'them' : 'it'} is not being used. Worth knowing, not a problem.${closest.length ? ` Closest way to feed it on this character: ${closest.join(', ')}.` : ''}` });
       continue;
     }
     const makers = mods
-      .filter((x) => x.makes.includes(m.id) || (m.id === 'elementalPickup' && x.makes.some((k) => ['ionicTrace', 'firesprite', 'voidBreach', 'stasisShard', 'tangle'].includes(k))))
+      .filter((x) => satisfies(new Set(x.makes), m.id))
       .sort((a, b) => a.energy - b.energy)
       .slice(0, 3);
+    const w = waysToMake(m.id);
+    const it = m.label === 'Orbs of Power' ? 'them' : 'it';
+    const these = m.users.length > 1 ? 'these' : 'it';
+    const subName = sub ? `your ${sub.name}${subElement ? ` (${ELEMENT_LABEL[subElement]})` : ''}` : 'your subclass';
+    const lines: string[] = [];
+    if (w.superSwap) lines.push(`${w.superSwap.facet} gives ${m.label} when your Super is ${ELEMENT_LABEL[w.superSwap.element]}: switch to ${w.superSwap.tiles.map((t) => t.name).join(' or ')}.`);
+    if (w.subclass.length) lines.push(`On ${subName}: ${w.subclass.map((t) => t.name).join(', ')}.`);
+    if (w.artifact.length) lines.push(`On your ${artDef!.name} artifact: ${w.artifact.map((t) => t.name).join(', ')}.`);
+    if (w.exotics.length) lines.push(`Exotics you own: ${w.exotics.map((t) => t.name).join(', ')}.`);
+    if (makers.length) lines.push(`Armor mods: ${makers.map((x) => x.name).join(', ')}.`);
+    const nothingClose = !w.subclass.length && !w.artifact.length && !w.superSwap;
+    const elsewhere = [
+      w.otherSubclasses.length ? `other subclasses (${w.otherSubclasses.join('; ')})` : '',
+      w.otherArtifacts.length ? `other artifacts (${w.otherArtifacts.join('; ')})` : '',
+    ].filter(Boolean);
     findings.push({
       level: 'fix',
-      title: `${m.users.map(nameOf).join(', ')} ${m.users.length > 1 ? 'need' : 'needs'} ${m.label}, but nothing you have equipped makes ${m.label === 'Orbs of Power' ? 'them' : 'it'}`,
-      detail: makers.length
-        ? `Add something that makes ${m.label}, or swap ${m.users.length > 1 ? 'these' : 'it'} for something you can use. Mods that make ${m.label}:`
-        : `Swap ${m.users.length > 1 ? 'these' : 'it'} for something your setup can use, or add a subclass choice that makes ${m.label}.`,
-      tiles: makers.map(modTile),
+      title: `${m.users.map(nameOf).join(', ')} ${m.users.length > 1 ? 'need' : 'needs'} ${m.label}, but nothing you have equipped makes ${it}`,
+      detail: [
+        nothingClose ? `Nothing on ${subName}${artDef ? ` or your ${artDef.name} artifact` : ''} makes ${m.label}.` : `Ways to make ${m.label} on this character:`,
+        ...lines,
+        elsewhere.length ? `${nothingClose ? 'It does come from' : 'Also from'} ${elsewhere.join(' and ')}.` : '',
+        !lines.length && !elsewhere.length ? `Nothing you can equip makes ${m.label}, so swap ${these} for something that fits your setup.` : `Or swap ${these} for something your setup already feeds.`,
+      ].filter(Boolean).join(' '),
+      tiles: [...(w.superSwap?.tiles ?? []), ...w.subclass, ...w.artifact, ...w.exotics, ...makers.map(modTile)].slice(0, 8),
     });
   }
 
@@ -404,7 +479,6 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
   }
 
   // 7. The artifact: is one equipped, is it the right one for this setup, are its slots full?
-  const artDef = artifactDef(manifest, art?.hash);
   const ranked = rankArtifacts(manifest, {
     subclass: sub ? manifest.items[sub.hash]?.element : undefined,
     weaponTypes: weapons.map((w) => w.typeName),

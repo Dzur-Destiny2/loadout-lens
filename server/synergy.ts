@@ -38,6 +38,8 @@ export interface Context {
   abilities?: Element[];
   /** Lowercase first words of every "X Grenade" in the game, for lists like "Arc Flux, Magnetic, and Fusion Grenades". */
   grenadeStems?: string[];
+  /** Element of the equipped Super (Prismatic ones by their home subclass). */
+  superElement?: Element;
   /** Whose gear this is, for wording: the player's own, or a creator's build. */
   whose?: 'mine' | 'build';
 }
@@ -249,6 +251,18 @@ function readSentence(sentence: string): { uses: string[]; makes: string[] } {
   return { uses, makes };
 }
 
+/**
+ * Things you hit are not things you need. "Increased damage to combatant shields, overshields,
+ * vehicles, and constructs" (the Techsec set's Wrecker) names enemy targets, and "Constructs include
+ * barricades, turrets, Stasis crystals..." only defines a word. Blank both before reading.
+ */
+const TARGET_NOUN = '(?:other |all )?(?:combatant |enemy |enemies\x27? )?(?:shields?|overshields?|vehicles?|constructs?|barricades?|turrets?|stasis crystals?|targets with (?:shields?|overshields?))';
+const TARGETS = new RegExp(`\\b(?:to|against)\\s+(?:combatant|enemy|enemies|opposing|hostile)\\s+${TARGET_NOUN}(?:\\s*,\\s*(?:and\\s+|or\\s+)?${TARGET_NOUN}|\\s+(?:and|or)\\s+${TARGET_NOUN})*`, 'g');
+function stripTargets(sentence: string): string {
+  if (/^\s*[a-z][\w\s-]* include\b/.test(sentence)) return '';
+  return sentence.replace(TARGETS, (m) => ' '.repeat(m.length));
+}
+
 type Gate = (clause: string) => { what: 'grenade' | 'weapon'; wants: string[] } | null;
 
 export function read(text: string, gate?: Gate): { uses: string[]; makes: string[]; stats: StatKey[]; off: { what: 'grenade' | 'weapon'; wants: string[] }[]; activeMakes: number } {
@@ -257,7 +271,8 @@ export function read(text: string, gate?: Gate): { uses: string[]; makes: string
   const makes = new Set<string>();
   const off: { what: 'grenade' | 'weapon'; wants: string[] }[] = [];
   let activeMakes = 0;
-  for (const sentence of t.split(/(?<=[.!?])\s+|\n+/)) {
+  for (const raw of t.split(/(?<=[.!?])\s+|\n+/)) {
+    const sentence = stripTargets(raw);
     // "Your Void grenades weaken targets, and your Arc grenades jolt targets": judge each half alone.
     const halves = sentence.split(/,\s*and\s+(?=your\s)/);
     const clauses = gate && halves.length > 1 && halves.every((c) => gate(c) || /grenades?|weapons?/.test(c)) ? halves : [sentence];
@@ -335,7 +350,11 @@ const DAMAGE: Omit<DamageGroup, 'parts'>[] = [
 ];
 
 /** Does anything in `made` satisfy a need for `need` (directly, through a group, or "any ability")? */
-function satisfies(made: Set<string>, need: string): boolean {
+/** Text whose buff depends on your Super's element, and the buff each element gives (Facet of Purpose). */
+export const SUPER_PICKS = /damage type of your equipped super/i;
+export const BUFF_BY_SUPER: Partial<Record<Element, string>> = { arc: 'boltCharge', solar: 'restoration', void: 'overshield', stasis: 'frostArmor', strand: 'wovenMail' };
+
+export function satisfies(made: Set<string>, need: string): boolean {
   if (made.has(need)) return true;
   const kw = KW.get(need);
   if (kw?.members?.some((m) => made.has(m))) return true;
@@ -377,6 +396,12 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
       const notAbility = (k: string) => !KW.get(k)?.ability;
       r.uses = r.uses.filter(notAbility);
       r.makes = r.makes.filter(notAbility);
+    }
+    // "Based on the damage type of your equipped Super" (Facet of Purpose): only that element's buff.
+    if (ctx.superElement && SUPER_PICKS.test(text)) {
+      const keep = BUFF_BY_SUPER[ctx.superElement];
+      const all = Object.values(BUFF_BY_SUPER);
+      r.makes = r.makes.filter((k) => !all.includes(k) || k === keep);
     }
     for (const s of r.stats) statLinks.set(s, [...(statLinks.get(s) ?? []), p.key]);
     return { ...p, uses: r.uses, makes: r.makes };
