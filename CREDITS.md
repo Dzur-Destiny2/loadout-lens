@@ -16,7 +16,8 @@ Loadout Lens stands on other people's work. Thank you to all of them.
 ## Reference
 
 - **Destiny Data Compendium** by Pip1n: the exact in-game numbers behind perks, mods and mechanics. Loadout
-  Lens links to its tabs rather than copying it.
+  Lens links to its tabs rather than copying it. Two checkup rules follow its Prismatic "Elemental Effects" note
+  (Strand abilities make Tangles; Arc abilities make Amplified).
   [Destiny Data Compendium](https://docs.google.com/spreadsheets/d/1WaxvbLx7UoSZaBqdFr1u32F2uWVLo-CJunJB4nlGUE4/edit).
   To support it, use the Patreon link on its Landing tab; contributions and suggestions go to its Discord
   (username: destinydatacompendium).

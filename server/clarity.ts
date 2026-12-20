@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { ROOT } from './env.js';
+import { DATA_DIR } from './env.js';
 
 /**
  * Community Insights from Clarity (https://d2clarity.com): measured numbers for armor mods,
@@ -18,7 +18,7 @@ import { ROOT } from './env.js';
 const BASE = 'https://raw.githubusercontent.com/Database-Clarity/Live-Clarity-Database/live';
 const VERSION_URL = `${BASE}/versions.json`;
 const DATA_URL = `${BASE}/descriptions/dim.json`;
-const FILE = path.join(ROOT, '.manifest', 'clarity.json');
+const FILE = path.join(DATA_DIR, '.manifest', 'clarity.json');
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 
 interface Line { text?: string; classNames?: string[] }
