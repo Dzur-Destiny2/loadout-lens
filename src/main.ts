@@ -1,3 +1,5 @@
+import { playClip, socketClip, tradeClip, type ClipMod } from './clips.js';
+
 // ---------- Types (mirror server/compare.ts) ----------
 type StatKey = 'weapons' | 'health' | 'class' | 'grenade' | 'super' | 'melee';
 type Status = 'done' | 'change' | 'missing';
@@ -37,7 +39,7 @@ interface Checkup {
   compendium: { home: string; mechanics: string };
 }
 interface Cost { hash: number; name: string; icon: string; count: number; have: number }
-interface GuideArmor { upgrade?: { level: number; gain: string; cost?: Cost[] }; slot: string; name: string; icon: string; screenshot?: string; tier: number; archetype: string; strongest: string; set?: string; where: string; equipped: boolean; mods: Tile[]; energyUsed: number; energyCapacity: number }
+interface GuideArmor { upgrade?: { level: number; gain: string; cost?: Cost[] }; slot: string; name: string; icon: string; screenshot?: string; tier: number; archetype: string; strongest: string; set?: string; where: string; equipped: boolean; mods: Tile[]; energyUsed: number; energyCapacity: number; statSwap?: { stat: string; tenCost: number; fiveCost: number } }
 interface GuideWeapon { slot: string; name: string; icon: string; screenshot?: string; typeName: string; where?: string; equipped: boolean; owned: boolean; copies: number; standIn?: { name: string; icon: string; where: string }; howToGet?: HowToGet }
 interface Guide {
   className: string;
@@ -702,6 +704,38 @@ function upgradeBox(u: NonNullable<GuideArmor['upgrade']>) {
   );
 }
 
+/** "Show me how" buttons under an armor card: animated clips that use this piece's real mods and energy. */
+function clipButtons(p: GuideArmor) {
+  const asMod = (m: Tile): ClipMod => ({ name: m.name, icon: m.icon, energy: m.energy ?? 0 });
+  const sockets = p.mods.filter((m) => (m.label === 'Mod' || m.label === 'Stat mod') && m.energy !== undefined);
+  const pending = sockets.filter((m) => !m.done);
+  const btns: HTMLButtonElement[] = [];
+  const add = (text: string, open: () => void) => {
+    const b = h('button', { className: 'clip-btn', type: 'button' }, text);
+    b.addEventListener('click', open);
+    btns.push(b);
+  };
+  if (pending.length) {
+    add('▶ Show me how to add a mod', () => playClip(socketClip({
+      slot: p.slot, name: p.name, icon: p.icon, cap: p.energyCapacity,
+      done: sockets.filter((m) => m.done && (m.energy ?? 0) > 0).map(asMod),
+      mod: asMod(pending[0]), pendingAfter: pending.length - 1,
+    })));
+  }
+  if (p.statSwap) {
+    const others = p.mods.filter((m) => m.label !== 'Stat mod' && (m.energy ?? 0) > 0);
+    const at = others.map((m) => m.label).lastIndexOf('Mod');
+    if (at >= 0) {
+      const last = others.splice(at, 1)[0];
+      add(`▶ Why +5 ${p.statSwap.stat}, not +10?`, () => playClip(tradeClip({
+        slot: p.slot, name: p.name, icon: p.icon, cap: p.energyCapacity, ...p.statSwap!,
+        others: others.map(asMod), last: { ...asMod(last), effect: last.effect ? cleanText(last.effect) : undefined },
+      })));
+    }
+  }
+  return btns.length ? h('div', { className: 'clip-btns' }, ...btns) : null;
+}
+
 function renderGuide(c: Comparison) {
   const g = c.guide;
   const cls = c.character?.className ?? g.className;
@@ -743,6 +777,7 @@ function renderGuide(c: Comparison) {
                 `Mods for this piece: ${p.energyUsed} of ${p.energyCapacity} energy`,
                 p.energyUsed > p.energyCapacity ? ' (too much: drop the lowest-value mod)' : ''),
               h('div', { className: 'tiles' }, ...p.mods.map(tileEl)),
+              clipButtons(p),
             )
           : h('p', { className: 'muted small' }, 'No mods needed on this piece.'),
       ),
