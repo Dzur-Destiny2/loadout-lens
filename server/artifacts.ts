@@ -5,6 +5,10 @@ import { ELEMENT_LABEL, type ArtifactDef, type Element, type Manifest } from './
  * elements and weapon types ("Works best with"). You pick the artifact that fits your build,
  * then its perks: 2 from the first tier, 3 from the second, 2 from the third.
  *
+ * All 7 are open to every player from the start, and artifact level no longer gates anything: a tier
+ * opens once the one before it is full, and a later slot holding an earlier tier's perk still counts.
+ * Each character keeps its own artifact and perks per artifact. In-game loadouts swap them; DIM doesn't.
+ *
  * Bungie's profile still sends an old "seasonal artifact" with perks the game no longer shows
  * (like Anti-Barrier Hand Cannon). We never read it: perks come from the equipped artifact's sockets.
  */
@@ -31,6 +35,15 @@ export interface BuildFocus {
   /** Weapon type names ("Sword", "Auto Rifle"). */
   weaponTypes: string[];
   weaponElements: Element[];
+}
+
+/** Perks that are broken in game: never suggested, and flagged when used. Keyed by name (perks have several hashes). */
+const BROKEN: Record<string, string> = {
+  Riposte: 'It is broken in game right now and does nothing.',
+};
+
+export function brokenReason(manifest: Manifest, hash: number): string | undefined {
+  return BROKEN[manifest.items[hash]?.name ?? ''];
 }
 
 export function summary(a: ArtifactDef): ArtifactSummary {

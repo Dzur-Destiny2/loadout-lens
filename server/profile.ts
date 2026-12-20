@@ -65,7 +65,6 @@ export interface Inventory {
   items: OwnedItem[];
   armor: ArmorPiece[];
   subclasses: Record<string, SubclassState[]>; // by characterId
-  artifactLevel: number;
   /**
    * The equipped artifact per character: which one, its perks, and how many perk slots are open.
    * Read from the artifact item's sockets. The old seasonalArtifact progression Bungie still sends
@@ -252,7 +251,6 @@ export async function getInventory(force = false): Promise<{ inv: Inventory; man
     artifacts,
     equippedPlugs,
     equippedStats,
-    artifactLevel: p.profileProgression?.data?.seasonalArtifact?.pointProgression?.level ?? 0,
   };
   current().cache.inventory = cache;
   return { inv: cache, manifest };

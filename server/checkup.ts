@@ -1,10 +1,10 @@
 import { ARMOR_SLOTS, SLOT_BY_BUCKET, SLOT_LABEL, WEAPON_SLOTS, type Build, type Slot } from './dim.js';
-import { ARTIFACT_BUCKET, ELEMENT_LABEL, MASTERWORK_LEVEL, STAT_KEYS, STAT_LABEL, type Champion, type Element, type Manifest, type StatKey } from './manifest.js';
+import { ELEMENT_LABEL, MASTERWORK_LEVEL, STAT_KEYS, STAT_LABEL, type Champion, type Element, type Manifest, type StatKey } from './manifest.js';
 import { zeroStats, type Inventory, type Stats } from './profile.js';
 import { analyze, read, type Part, type Synergy } from './synergy.js';
 import { insightFor } from './clarity.js';
 import { COMPENDIUM_HOME, compendiumLink, elementContext, exoticPart, grenadeOf, plugPart, setParts } from './parts.js';
-import { artifactDef, rankArtifacts, summary, type ArtifactFit, type ArtifactSummary } from './artifacts.js';
+import { artifactDef, brokenReason, rankArtifacts, summary, type ArtifactFit, type ArtifactSummary } from './artifacts.js';
 
 /**
  * "Check my setup": reads what a character has equipped right now (subclass, weapons and their
@@ -413,16 +413,19 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
   const best = ranked[0];
   const mine = ranked.find((r) => r.hash === artDef?.hash);
   const fitText = (r: ArtifactFit) => (r.matches.length ? `It fits your ${r.matches.join(', ')}.` : '');
-  const ownedArtifacts = new Set(inv.items.filter((i) => i.bucket === ARTIFACT_BUCKET).map((i) => i.hash));
-  const artTile = (r: ArtifactFit): TileLite => ({ hash: r.hash, name: r.name, icon: r.icon, label: `Artifact · works best with ${[...r.elements, ...r.weapons].join(', ')}${ownedArtifacts.size && !ownedArtifacts.has(r.hash) ? ' · not in your inventory' : ''}` });
+  const artTile = (r: ArtifactFit): TileLite => ({ hash: r.hash, name: r.name, icon: r.icon, label: `Artifact · works best with ${[...r.elements, ...r.weapons].join(', ')}` });
   if (!artDef) {
     findings.push({ level: 'improve', title: 'No artifact equipped', detail: `Artifacts add perks on top of your build. ${best?.score ? `${best.name} suits this setup best. ${fitText(best)}` : 'Pick the one whose "Works best with" list matches your subclass and weapons.'}`, tiles: best?.score ? [artTile(best)] : undefined });
   } else {
     if (best && mine && best.hash !== mine.hash && best.score >= mine.score + 2) {
-      findings.push({ level: 'improve', title: `${best.name} fits this setup better than ${artDef.name}`, detail: `${fitText(best)} ${mine.matches.length ? `${artDef.name} only fits your ${mine.matches.join(', ')}.` : `${artDef.name} doesn't match your subclass or weapons.`} Swapping artifacts means picking its perks again.`, tiles: [artTile(best)] });
+      findings.push({ level: 'improve', title: `${best.name} fits this setup better than ${artDef.name}`, detail: `${fitText(best)} ${mine.matches.length ? `${artDef.name} only fits your ${mine.matches.join(', ')}.` : `${artDef.name} doesn't match your subclass or weapons.`} All 7 are open to everyone. Each one keeps its own perks on this character, so pick its perks once, then save it in an in-game loadout (DIM loadouts don't swap artifacts).`, tiles: [artTile(best)] });
     }
     if (art!.emptySlots > 0) {
-      findings.push({ level: 'info', title: `${art!.emptySlots} artifact perk slot${art!.emptySlots > 1 ? 's are' : ' is'} empty`, detail: `Open ${artDef.name} and fill ${art!.emptySlots > 1 ? 'them' : 'it'}. Fill the first tier (2 perks) to open the second (3 perks), and the second to open the third (2 perks). A later slot can also take a perk from an earlier tier.` });
+      findings.push({ level: 'info', title: `${art!.emptySlots} artifact perk slot${art!.emptySlots > 1 ? 's are' : ' is'} empty`, detail: `Open ${artDef.name} and fill ${art!.emptySlots > 1 ? 'them' : 'it'}. Fill the first tier (2 perks) to open the second (3 perks), and the second to open the third (2 perks). A later slot can also take a perk from an earlier tier, and it still counts.` });
+    }
+    for (const h of art!.perks) {
+      const why = brokenReason(manifest, h);
+      if (why) findings.push({ level: 'fix', title: `Swap out ${manifest.items[h].name}`, detail: `${why} Pick another perk from ${artDef.name} in its place.`, tiles: [tileOf(manifest, h, 'Artifact perk')] });
     }
   }
 

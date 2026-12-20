@@ -6,7 +6,7 @@ import type { ArmorPiece, Inventory } from './profile.js';
 import { statModHash, tuningHash } from './apply.js';
 import type { HowToGet } from './compare.js';
 import { insightFor } from './clarity.js';
-import { artifactDef, rankArtifacts, type ArtifactFit } from './artifacts.js';
+import { artifactDef, brokenReason, rankArtifacts, type ArtifactFit } from './artifacts.js';
 
 /**
  * Beginner step-by-step guide: everything shown with its in-game icon, exact name,
@@ -76,8 +76,7 @@ export interface Guide {
   upgradeTotalByResult: Cost[][];
   artifact: Tile[];
   /** The build's artifact (or, when it names none, the best fit), ranked against the other six. */
-  artifactInfo: { pick?: ArtifactFit; fromCreator: boolean; owned: boolean; ranked: ArtifactFit[] };
-  artifactLevel: number;
+  artifactInfo: { pick?: ArtifactFit; fromCreator: boolean; ranked: ArtifactFit[]; broken: string[] };
   statInfo?: Manifest['statInfo'];
 }
 
@@ -232,14 +231,15 @@ export function buildGuide(
   const diamonds = (n: number) => (n ? ' · ' + '◆'.repeat(n) + ` tier ${n}` : '');
   const artifact = [...build.artifactPerks]
     .sort((a, b) => tierOf(a.hash) - tierOf(b.hash))
-    .map((p) => tile(manifest, p.hash, false, { label: `Artifact perk${diamonds(tierOf(p.hash))}` }));
+    .map((p) => tile(manifest, p.hash, false, { label: `Artifact perk${diamonds(tierOf(p.hash))}${brokenReason(manifest, p.hash) ? ' · broken, pick another' : ''}` }));
+  const broken = build.artifactPerks.filter((p) => brokenReason(manifest, p.hash)).map((p) => `${p.name}: ${brokenReason(manifest, p.hash)}`);
   const ranked = rankArtifacts(manifest, {
     subclass: build.subclass ? manifest.items[build.subclass.hash]?.element : undefined,
     weaponTypes: build.weapons.map((w) => manifest.items[w.hash]?.typeName ?? ''),
     weaponElements: build.weapons.map((w) => manifest.items[w.hash]?.element).filter((e): e is Element => !!e),
   });
   const pick = build.artifact ? ranked.find((r) => r.hash === build.artifact!.hash) : ranked[0]?.score ? ranked[0] : undefined;
-  const artifactInfo = { pick, fromCreator: !!build.artifact, owned: !!pick && inv.items.some((i) => i.hash === pick.hash), ranked };
+  const artifactInfo = { pick, fromCreator: !!build.artifact, ranked, broken };
 
   const upgradeTotalByResult = results.map((r) => {
     const sum = new Map<number, number>();
@@ -247,5 +247,5 @@ export function buildGuide(
     return costLines(manifest, inv, [...sum].map(([hash, count]) => ({ hash, count })));
   });
 
-  return { className: build.className, subclass, weapons, armorByResult, upgradeTotalByResult, artifact, artifactInfo, artifactLevel: inv.artifactLevel, statInfo: manifest.statInfo };
+  return { className: build.className, subclass, weapons, armorByResult, upgradeTotalByResult, artifact, artifactInfo, statInfo: manifest.statInfo };
 }

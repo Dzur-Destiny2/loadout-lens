@@ -50,8 +50,7 @@ interface Guide {
   armorByResult: GuideArmor[][];
   upgradeTotalByResult: Cost[][];
   artifact: Tile[];
-  artifactInfo: { pick?: ArtifactFit; fromCreator: boolean; owned: boolean; ranked: ArtifactFit[] };
-  artifactLevel: number;
+  artifactInfo: { pick?: ArtifactFit; fromCreator: boolean; ranked: ArtifactFit[]; broken: string[] };
   statInfo?: Record<StatKey, { name: string; description: string; icon: string }>;
 }
 interface Comparison {
@@ -66,7 +65,7 @@ interface Comparison {
   slotMods: { slot: string; mods: { name: string; icon: string; count: number }[] }[];
   creatorStatMods: string[];
   subclass: { name: string; owned: boolean; rows: { kind: string; want: string; icon: string; current: string; status: Status }[] };
-  artifact: { artifact?: { name: string; icon: string }; perks: { name: string; icon: string }[]; yourLevel: number };
+  artifact: { artifact?: { name: string; icon: string }; perks: { name: string; icon: string }[] };
   cosmetics: { name: string; typeName: string; owned: boolean; howToGet?: HowToGet }[];
   checklist: { group: string; text: string; status: Status }[];
 }
@@ -671,7 +670,7 @@ function insightEl(lines: string[]) {
 }
 
 /** One mod / ability / perk: picture, exact in-game name, what it does. */
-const ARTIFACT_TIERS = 'Perks come in 3 tiers. Fill the 2 tier-1 slots (◆) to open 3 tier-2 slots (◆◆), then fill those to open 2 tier-3 slots (◆◆◆). Tier 3 holds the strongest finishers. A later slot can also take a perk from an earlier tier.';
+const ARTIFACT_TIERS = 'Perks come in 3 tiers. Fill the 2 tier-1 slots (◆) to open 3 tier-2 slots (◆◆), then fill those to open 2 tier-3 slots (◆◆◆). Tier 3 holds the strongest finishers. A later slot can also take a perk from an earlier tier, and it still counts toward opening the next one.';
 
 function artifactCard(a: { name: string; icon: string; elements: string[]; weapons: string[] }) {
   return h('div', { className: 'armor-piece' },
@@ -896,9 +895,11 @@ function renderGuide(c: Comparison) {
       h('p', { className: 'small' }, g.artifactInfo.fromCreator
         ? `The creator uses ${g.artifactInfo.pick.name}.`
         : `This build doesn't name an artifact. ${g.artifactInfo.pick.name} fits it best${g.artifactInfo.pick.matches.length ? `: it works with your ${g.artifactInfo.pick.matches.join(', ')}` : ''}.`,
-        g.artifactInfo.owned ? '' : " It isn't in your inventory, so look for it in your collections."),
+        ' All 7 artifacts are open to everyone.'),
       h('p', { className: 'small' }, ARTIFACT_TIERS),
       g.artifact.length ? h('div', { className: 'tiles' }, ...g.artifact.map(tileEl)) : null,
+      ...g.artifactInfo.broken.map((b) => h('p', { className: 'small warn' }, `⚠ ${b} Pick another perk from the same tier or an earlier one.`)),
+      h('p', { className: 'small' }, "Each artifact keeps its own perks on each character. Once it is set up, save it in an in-game loadout: those swap the artifact and its perks for you. DIM loadouts don't."),
       h('p', { className: 'small muted' }, "Loadout Lens can't set these for you; pick them by hand. Artifact perks are switched off in Competitive and Trials of Osiris."),
     ) : null,
 

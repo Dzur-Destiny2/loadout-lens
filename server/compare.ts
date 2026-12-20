@@ -70,7 +70,7 @@ export interface Comparison {
   slotMods: { slot: string; mods: { name: string; icon: string; count: number }[] }[];
   creatorStatMods: string[];
   subclass: { name: string; owned: boolean; rows: SubclassRow[] };
-  artifact: { artifact?: { name: string; icon: string }; perks: { name: string; icon: string }[]; yourLevel: number };
+  artifact: { artifact?: { name: string; icon: string }; perks: { name: string; icon: string }[] };
   cosmetics: { name: string; typeName: string; owned: boolean; howToGet?: HowToGet }[];
   checklist: ChecklistStep[];
   guide: Guide;
@@ -377,7 +377,7 @@ export function compare(build: Build, inv: Inventory, manifest: Manifest, target
     slotMods,
     creatorStatMods,
     subclass: { name: sub?.name ?? '', owned: !!yourSub, rows: subRows },
-    artifact: { artifact: build.artifact, perks: build.artifactPerks, yourLevel: inv.artifactLevel },
+    artifact: { artifact: build.artifact, perks: build.artifactPerks },
     cosmetics,
     checklist,
   };
