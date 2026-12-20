@@ -17,7 +17,7 @@ interface Tile { hash: number; name: string; icon: string; effect?: string; ener
 interface SynPart { key: string; hash: number; name: string; icon: string; kind: string; count: number; link?: string; uses: string[]; makes: string[] }
 interface Synergy {
   parts: SynPart[];
-  keywords: { id: string; label: string; help: string; makers: string[]; users: string[] }[];
+  keywords: { id: string; label: string; help: string; makers: string[]; sources?: string[]; users: string[] }[];
   loops: { steps: { from: string; to: string; parts: string[]; rule?: string }[] }[];
   missing: { id: string; label: string; users: string[] }[];
   stats: { stat: StatKey; parts: string[] }[];
@@ -510,7 +510,7 @@ function renderSynergy(s: Synergy, title: string, intro: string) {
     .map((k) =>
       h('div', { className: 'feed' },
         h('div', {}, kwChip(s, k.id), h('span', { className: 'small muted' }, ` ${k.help}`)),
-        h('div', { className: 'feed-row' }, h('span', { className: 'feed-label' }, 'Made by'), ...k.makers.map((m) => partChip(part(m)))),
+        h('div', { className: 'feed-row' }, h('span', { className: 'feed-label' }, 'Made by'), ...(k.sources ?? []).map((id) => kwChip(s, id)), ...k.makers.map((m) => partChip(part(m)))),
         h('div', { className: 'feed-row' }, h('span', { className: 'feed-label' }, 'Used by'), ...k.users.map((m) => partChip(part(m)))),
       ));
 
