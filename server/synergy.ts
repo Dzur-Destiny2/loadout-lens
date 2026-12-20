@@ -1,4 +1,5 @@
 import { ELEMENT_LABEL, STAT_KEYS, STAT_LABEL, type Element, type StatKey } from './manifest.js';
+import { interactionFor } from './interactions.js';
 
 /**
  * Reads Bungie's own perk text and works out what each part of a setup needs and what it
@@ -91,6 +92,8 @@ export interface Synergy {
   inactive: Inactive[];
   /** The three kinds of damage boost and which parts give each. */
   damage: DamageGroup[];
+  /** What a Super does only while it is active (from the confirmed interactions list). */
+  superActive: { part: string; text: string }[];
 }
 
 interface Keyword {
@@ -380,6 +383,7 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
   }
   const statLinks = new Map<StatKey, string[]>();
   const inactive: Inactive[] = [];
+  const superActive: Synergy['superActive'] = [];
   const parts: PartInfo[] = [...byKey.values()].map(({ text, ...p }) => {
     const r = read(text, makeGate(ctx, p.kind));
     if (r.off.length) {
@@ -410,6 +414,13 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
       const keep = BUFF_BY_SUPER[ctx.superElement];
       const all = Object.values(BUFF_BY_SUPER);
       r.makes = r.makes.filter((k) => !all.includes(k) || k === keep);
+    }
+    // A confirmed interaction wins over what the text reader found.
+    const known = interactionFor(p.name);
+    if (known) {
+      r.uses = [...known.uses];
+      r.makes = [...known.makes];
+      if (known.superOnly) superActive.push({ part: p.key, text: known.superOnly });
     }
     for (const s of r.stats) statLinks.set(s, [...(statLinks.get(s) ?? []), p.key]);
     return { ...p, uses: r.uses, makes: r.makes };
@@ -456,7 +467,7 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
         : / Weapon Surge$/.test(p.name))
       .map((p) => p.key),
   }));
-  return { parts, keywords, loops: findLoops(parts), missing, stats: [...statLinks].map(([stat, ps]) => ({ stat, parts: ps })), labels, inactive, damage };
+  return { parts, keywords, loops: findLoops(parts), missing, stats: [...statLinks].map(([stat, ps]) => ({ stat, parts: ps })), labels, inactive, damage, superActive };
 }
 
 /** Cycles of 2-4 steps through the producer/consumer graph: the build's engine. */

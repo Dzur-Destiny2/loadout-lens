@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch server/index.ts",
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit && tsx server/interactions.test.ts",
     "build": "vite build",
     "start": "tsx server/index.ts"
   },

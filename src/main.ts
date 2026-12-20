@@ -24,6 +24,7 @@ interface Synergy {
   labels: Record<string, { label: string; help: string }>;
   inactive: { part: string; what: 'grenade' | 'weapon'; wants: string[]; reason: string; dead: boolean }[];
   damage: { id: 'empower' | 'debuff' | 'surge'; label: string; help: string; parts: string[] }[];
+  superActive?: { part: string; text: string }[];
 }
 interface TileLite { hash: number; name: string; icon: string; effect?: string; label?: string; energy?: number; link?: string; insight?: string[] }
 interface ArtifactFit { hash: number; name: string; icon: string; elements: string[]; weapons: string[]; score: number; matches: string[] }
@@ -540,6 +541,11 @@ function renderSynergy(s: Synergy, title: string, intro: string) {
       ? h('div', {}, h('h3', {}, 'The engine'), h('p', { className: 'small muted' }, 'These loops keep themselves going: each step pays for the next.'), ...loops)
       : h('p', { className: 'small muted' }, 'No self-feeding loop found. The pieces still work, but each one needs its own trigger.'),
     feeds.length ? h('div', {}, h('h3', {}, 'What feeds what'), h('div', { className: 'feeds' }, ...feeds)) : null,
+    s.superActive?.length
+      ? h('div', {}, h('h3', {}, 'While your Super is active'),
+          h('p', { className: 'small muted' }, 'These only last while your Super is up, so they are not part of the loops above.'),
+          ...s.superActive.map((x) => h('div', { className: 'feed-row' }, partChip(part(x.part)), h('span', { className: 'small' }, x.text))))
+      : null,
     damage,
     s.stats.length
       ? h('div', {}, h('h3', {}, 'Stats that matter'), ...s.stats.map((st) => h('p', { className: 'small' }, h('strong', {}, LABEL[st.stat]), ` makes ${names(st.parts)} stronger.`)))
