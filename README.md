@@ -1,5 +1,7 @@
 # Loadout Lens
 
+**Any Destiny 2 build, step by step.**
+
 A free helper for new and struggling Destiny 2 players.
 
 - **Follow a build:** paste a creator's build link (dim.gg) and get the closest version you can make from
