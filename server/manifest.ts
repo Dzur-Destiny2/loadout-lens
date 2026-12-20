@@ -13,7 +13,7 @@ import { BungieError } from './bungie.js';
 const DIR = path.join(DATA_DIR, '.manifest');
 const SLIM_FILE = path.join(DIR, 'slim.json');
 /** Bump when the slim format changes, so old copies are rebuilt. */
-const SLIM_FORMAT = 10;
+const SLIM_FORMAT = 13;
 
 export type Element = 'kinetic' | 'arc' | 'solar' | 'void' | 'stasis' | 'strand';
 export const ELEMENTS: Element[] = ['kinetic', 'arc', 'solar', 'void', 'stasis', 'strand'];
@@ -71,6 +71,8 @@ export interface ItemDef {
   effect?: string;
   /** Exotic armor and weapons: the plugs holding their exotic perk (their effect text is the perk). */
   intrinsics?: number[];
+  /** Exotic weapons: the catalyst and the perks it adds (Bungie's names and text). */
+  catalyst?: { hash: number; name: string; icon: string; perks: { name: string; text: string }[] };
   /** Subclasses: the plug set behind each socket (0 = none), to read which options you have unlocked. */
   plugSets?: number[];
   /** Armor mods whose extra copies do nothing ("Equipping additional copies of this mod provides no benefit"). */
@@ -188,7 +190,8 @@ async function buildSlim(version: string, paths: Record<string, string>): Promis
       .filter((t: string | undefined) => t && !/^\s*$/.test(t))
       .join(' ');
     const perkFirst = d.plug?.plugCategoryIdentifier?.startsWith('enhancements.');
-    return (perkFirst ? perkText || own : own || perkText) || undefined;
+    const text = (perkFirst ? perkText || own : own || perkText) || undefined;
+    return text && plainText(text);
   };
   // Reissued items often lack a source; an older copy with the same name usually has one.
   const sourceByName = new Map<string, string>();
@@ -223,7 +226,7 @@ async function buildSlim(version: string, paths: Record<string, string>): Promis
       upgrade: isUpgrade
         ? { level: Math.max(0, ...Object.values(condStats).map((v) => v ?? 0)), costHash: d.plug?.insertionMaterialRequirementHash || undefined }
         : undefined,
-      description: d.displayProperties?.description || undefined,
+      description: d.displayProperties?.description ? plainText(d.displayProperties.description) : undefined,
       effect: effectOf(d),
       // Subclasses: their element (none for Prismatic, which Bungie marks Kinetic).
       element: d.itemType === 3 ? DAMAGE_TYPE[d.defaultDamageType] : d.itemType === 16 && d.talentGrid?.hudDamageType !== 1 ? DAMAGE_TYPE[d.talentGrid?.hudDamageType] : undefined,
@@ -235,6 +238,27 @@ async function buildSlim(version: string, paths: Record<string, string>): Promis
           ? (sourceOf(d) ?? sourceByName.get(d.displayProperties?.name))
           : undefined,
     };
+  }
+
+  // Catalysts: Bungie names each "<Weapon> Catalyst"; the perks it adds carry the real text.
+  const catalystByName = new Map<string, NonNullable<ItemDef['catalyst']>>();
+  for (const d of Object.values<any>(rawItems)) {
+    const name: string = d.displayProperties?.name ?? '';
+    if (!d.plug || !name.endsWith(' Catalyst')) continue;
+    const perks = (d.perks ?? [])
+      .map((p: any) => rawPerks[p.perkHash])
+      .filter((p: any) => p?.isDisplayable && p.displayProperties?.description?.trim())
+      .map((p: any) => ({ name: p.displayProperties.name ?? '', text: plainText(p.displayProperties.description.trim()) }));
+    const weapon = name.slice(0, -' Catalyst'.length);
+    if (perks.length && !catalystByName.has(weapon)) {
+      catalystByName.set(weapon, { hash: d.hash, name, icon: d.displayProperties?.icon ? 'https://www.bungie.net' + d.displayProperties.icon : '', perks });
+    }
+  }
+  for (const d of Object.values<any>(rawItems)) {
+    if (d.itemType === 3 && d.inventory?.tierTypeName === 'Exotic') {
+      const c = catalystByName.get(d.displayProperties?.name ?? '');
+      if (c) items[d.hash].catalyst = c;
+    }
   }
 
   // Exotic perks live in the item's intrinsic socket (and for some exotic weapons a "frames" socket).
@@ -277,7 +301,7 @@ async function buildSlim(version: string, paths: Record<string, string>): Promis
       perks: (s.setPerks ?? []).map((p: any) => ({
         count: p.requiredSetCount,
         name: rawPerks[p.sandboxPerkHash]?.displayProperties?.name ?? '',
-        description: rawPerks[p.sandboxPerkHash]?.displayProperties?.description ?? '',
+        description: plainText(rawPerks[p.sandboxPerkHash]?.displayProperties?.description ?? ''),
       })),
     };
   }
@@ -390,4 +414,17 @@ function artifactsOf(rawItems: Record<string, any>, rawPlugSets: Record<string, 
     });
   }
   return artifacts.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Bungie fills in button names at runtime ([###DestinyNamedSubstitutions...###]); write them out in plain words. */
+const BUTTON_WORDS: Record<string, string> = {
+  interact_button: 'Interact', interact_verb: '(hold)',
+  melee_uncharged_button: 'Melee', melee_uncharged_verb: '(press)',
+  vehicle_honk_button: 'the horn button', vehicle_dodge_button: 'the dodge button',
+};
+export function plainText(t: string): string {
+  return t
+    .replace(/\[###DestinyNamedSubstitutions\.ui_player_action_(\w+?)###\]/g, (_m, k: string) => BUTTON_WORDS[k] ?? 'the button')
+    .replace(/\[###[^\]]*###\]/g, '')
+    .replace(/ {2,}/g, ' ');
 }

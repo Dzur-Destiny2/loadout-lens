@@ -30,19 +30,21 @@ interface Checkup {
   character: { id: string; className: string; light: number };
   characters: { id: string; className: string; light: number }[];
   subclass?: { name: string; icon: string; tiles: TileLite[] };
-  weapons: { slot: string; name: string; icon: string; typeName: string; perks: TileLite[]; champion?: string }[];
-  armor: { slot: string; name: string; icon: string; tier: number; upgradeLevel: number; energyUsed: number; energyCapacity: number; mods: TileLite[] }[];
+  weapons: { slot: string; name: string; icon: string; typeName: string; perks: TileLite[]; champion?: string; exotic?: ExoticInfo }[];
+  armor: { exotic?: ExoticInfo; slot: string; name: string; icon: string; tier: number; upgradeLevel: number; energyUsed: number; energyCapacity: number; mods: TileLite[] }[];
   artifact: TileLite[];
   artifactInfo: { equipped?: { name: string; icon: string; elements: string[]; weapons: string[] }; slots: number; ranked: ArtifactFit[] };
   stats: Record<StatKey, number>;
+  fontBonus?: Partial<Record<StatKey, number>>;
   synergy: Synergy;
   findings: { level: 'fix' | 'improve' | 'info'; title: string; detail: string; tiles?: TileLite[] }[];
   champions: { type: string; covered: { what: string; via: string }[] }[];
   compendium: { home: string; mechanics: string };
 }
 interface Cost { hash: number; name: string; icon: string; count: number; have: number }
-interface GuideArmor { upgrade?: { level: number; gain: string; cost?: Cost[] }; slot: string; name: string; icon: string; screenshot?: string; tier: number; archetype: string; strongest: string; set?: string; where: string; equipped: boolean; mods: Tile[]; energyUsed: number; energyCapacity: number; statSwap?: { stat: string; tenCost: number; fiveCost: number } }
-interface GuideWeapon { slot: string; name: string; icon: string; screenshot?: string; typeName: string; where?: string; equipped: boolean; owned: boolean; copies: number; standIn?: { name: string; icon: string; where: string }; howToGet?: HowToGet }
+interface ExoticInfo { perks: { hash: number; name: string; icon: string; bungie: string; insight?: string[] }[]; catalyst?: { name: string; icon: string; adds: { name: string; text: string }[]; applied?: boolean } }
+interface GuideArmor { exotic?: ExoticInfo; upgrade?: { level: number; gain: string; cost?: Cost[] }; slot: string; name: string; icon: string; screenshot?: string; tier: number; archetype: string; strongest: string; set?: string; where: string; equipped: boolean; mods: Tile[]; energyUsed: number; energyCapacity: number; statSwap?: { stat: string; tenCost: number; fiveCost: number } }
+interface GuideWeapon { exotic?: ExoticInfo; slot: string; name: string; icon: string; screenshot?: string; typeName: string; where?: string; equipped: boolean; owned: boolean; copies: number; standIn?: { name: string; icon: string; where: string }; howToGet?: HowToGet }
 interface Guide {
   className: string;
   subclass?: { name: string; icon: string; equipped: boolean; owned: boolean; tiles: Tile[] };
@@ -321,10 +323,12 @@ function renderTargets(c: Comparison) {
   );
 }
 
-function statBars(totals: Record<StatKey, number>, targets: Targets) {
+function statBars(totals: Record<StatKey, number>, targets: Targets, font?: Partial<Record<StatKey, number>>) {
+  const anyFont = STATS.some((k) => font?.[k]);
   return h('div', { className: 'stat-bars' },
     ...STATS.map((k) => {
       const v = totals[k];
+      const f = font?.[k] ?? 0;
       const tgt = targets.target[k];
       const met = tgt > 0 && v >= tgt;
       const short = tgt > 0 && v < tgt;
@@ -332,11 +336,13 @@ function statBars(totals: Record<StatKey, number>, targets: Targets) {
         h('span', { className: 'stat-name' }, LABEL[k]),
         h('div', { className: 'bar' },
           h('div', { className: `fill ${met ? 'met' : short ? 'short' : ''}`, style: `width:${(v / 200) * 100}%` } as any),
+          f ? h('div', { className: 'fill font', style: `left:${(v / 200) * 100}%;width:${(f / 200) * 100}%`, title: `+${f} from Font mods while you have Armor Charge` } as any) : null,
           tgt > 0 ? h('div', { className: 'target-mark', style: `left:${(tgt / 200) * 100}%`, title: `Target ${tgt}` } as any) : null,
         ),
-        h('span', { className: 'stat-val' }, `${v}${tgt > 0 ? ` / ${tgt}` : ''}`),
+        h('span', { className: 'stat-val' }, `${v}${tgt > 0 ? ` / ${tgt}` : ''}`, f ? h('span', { className: 'font-val' }, ` → ${v + f}`) : null),
       );
     }),
+    anyFont ? h('p', { className: 'small muted' }, h('span', { className: 'font-val' }, 'Blue'), ' = extra from your Font mods while you have Armor Charge (+20, +40 or +50 for 1, 2 or 3 of the same Font). Orbs of Power give Armor Charge, so a build that makes lots of orbs keeps it up most of the time. Numbers from Clarity.') : null,
   );
 }
 
@@ -617,6 +623,7 @@ function renderCheckup(out: HTMLElement, c: Checkup): void {
           h('div', { className: 'tile-label' }, w.slot),
           h('div', { className: 'armor-piece' }, icon(w.icon), h('div', {}, h('div', { className: 'piece-name' }, w.name), h('div', { className: 'small muted' }, w.typeName), w.champion ? h('div', { className: 'small' }, `Stuns ${w.champion} Champions`) : null)),
           w.perks.length ? h('div', { className: 'tiles one-col' }, ...w.perks.map(liteTile)) : null,
+          exoticEl(w.exotic),
         ))),
       h('h3', {}, 'Armor'),
       h('div', { className: 'armor-cards' }, ...c.armor.map((a) =>
@@ -629,11 +636,12 @@ function renderCheckup(out: HTMLElement, c: Checkup): void {
               h('div', { className: 'small muted' }, `Tier ${a.tier} · ${a.upgradeLevel >= 5 ? 'Masterwork' : `upgrade ${a.upgradeLevel}/5`} · ${a.energyUsed} of ${a.energyCapacity} energy used`),
             ),
           ),
+          exoticEl(a.exotic),
           a.mods.length ? h('div', { className: 'tiles' }, ...a.mods.map(liteTile)) : h('p', { className: 'small muted' }, 'No mods.'),
         ))),
       checkupArtifact(c),
       h('h3', {}, 'Stats'),
-      statBars(c.stats, { order: [], target: { weapons: 0, health: 0, class: 0, grenade: 0, super: 0, melee: 0 } }),
+      statBars(c.stats, { order: [], target: { weapons: 0, health: 0, class: 0, grenade: 0, super: 0, melee: 0 } }, c.fontBonus),
     ),
   );
 }
@@ -666,6 +674,25 @@ function insightEl(lines: string[]) {
       'From ', h('a', { href: 'https://d2clarity.com', target: '_blank', rel: 'noopener' }, 'Clarity'),
       ', not Loadout Lens. Numbers split by | go with 1|2|3 copies. ',
       h('a', { href: 'https://d2clarity.com/discord', target: '_blank', rel: 'noopener' }, 'Report a mistake to Clarity'), '.'),
+  );
+}
+
+/** An exotic's perk (Bungie's words, then Clarity's), and for weapons the catalyst and what it adds. */
+function exoticEl(x?: ExoticInfo) {
+  if (!x) return null;
+  const c = x.catalyst;
+  return h('div', { className: 'exotic-info' },
+    ...x.perks.map((p) => h('div', { className: 'exotic-perk' },
+      h('div', { className: 'armor-piece' }, icon(p.icon), h('div', {}, h('div', { className: 'tile-label' }, 'Exotic perk'), h('strong', {}, p.name))),
+      h('p', { className: 'small' }, h('span', { className: 'muted' }, 'Bungie: '), p.bungie),
+      p.insight?.length ? insightEl(p.insight) : null,
+    )),
+    c ? h('div', { className: 'exotic-perk' },
+      h('div', { className: 'armor-piece' }, c.icon ? icon(c.icon) : null, h('div', {},
+        h('div', { className: 'tile-label' }, 'Catalyst'), h('strong', {}, c.name),
+        c.applied === true ? h('span', { className: 'badge ok' }, '✓ Applied') : c.applied === false ? h('span', { className: 'badge bad' }, 'Not applied yet') : null)),
+      ...c.adds.map((a) => h('p', { className: 'small' }, h('strong', {}, `Adds ${a.name}: `), a.text)),
+    ) : null,
   );
 }
 
@@ -817,6 +844,7 @@ function renderGuide(c: Comparison) {
           ),
         ),
         p.upgrade ? upgradeBox(p.upgrade) : null,
+        exoticEl(p.exotic),
         p.mods.length
           ? h('div', {},
               h('div', { className: `mods-head small ${p.energyUsed > p.energyCapacity ? 'warn' : 'muted'}` },
@@ -878,6 +906,7 @@ function renderGuide(c: Comparison) {
           ),
           !w.owned && w.standIn ? h('div', { className: 'standin' }, h('div', { className: 'small' }, 'Use this instead for now:'), h('div', { className: 'armor-piece' }, icon(w.standIn.icon), h('div', {}, h('div', {}, w.standIn.name), h('div', { className: 'small muted' }, w.standIn.where)))) : null,
           !w.owned ? howToGetEl(w.howToGet, 'Get the real one from') : null,
+          exoticEl(w.exotic),
         ),
       )),
     ),

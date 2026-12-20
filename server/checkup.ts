@@ -3,6 +3,7 @@ import { ELEMENT_LABEL, MASTERWORK_LEVEL, STAT_KEYS, STAT_LABEL, type Champion, 
 import { zeroStats, type Inventory, type Stats } from './profile.js';
 import { analyze, BUFF_BY_SUPER, read, satisfies, SUPER_PICKS, type Part, type Synergy } from './synergy.js';
 import { insightFor } from './clarity.js';
+import { exoticInfo, type ExoticInfo } from './exotics.js';
 import { COMPENDIUM_HOME, compendiumLink, elementContext, exoticPart, grenadeOf, plugPart, setParts } from './parts.js';
 import { artifactDef, brokenReason, rankArtifacts, summary, type ArtifactFit, type ArtifactSummary } from './artifacts.js';
 
@@ -42,12 +43,14 @@ export interface Checkup {
   character: { id: string; className: string; light: number };
   characters: { id: string; className: string; light: number }[];
   subclass?: { name: string; icon: string; tiles: TileLite[] };
-  weapons: { slot: string; name: string; icon: string; typeName: string; perks: TileLite[]; champion?: Champion }[];
-  armor: { slot: string; name: string; icon: string; tier: number; upgradeLevel: number; energyUsed: number; energyCapacity: number; mods: TileLite[] }[];
+  weapons: { slot: string; name: string; icon: string; typeName: string; perks: TileLite[]; champion?: Champion; exotic?: ExoticInfo }[];
+  armor: { exotic?: ExoticInfo; slot: string; name: string; icon: string; tier: number; upgradeLevel: number; energyUsed: number; energyCapacity: number; mods: TileLite[] }[];
   artifact: TileLite[];
   /** The equipped artifact, and all artifacts ranked by how well they fit this setup. */
   artifactInfo: { equipped?: ArtifactSummary; slots: number; ranked: ArtifactFit[] };
   stats: Stats;
+  /** Extra points from Font mods while you have Armor Charge (Clarity: +20, +40, +50 for 1, 2, 3 copies). */
+  fontBonus: Partial<Stats>;
   synergy: Synergy;
   findings: Finding[];
   champions: ChampionCheck[];
@@ -180,7 +183,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
         perks.push({ ...tileOf(manifest, h, cat === 'origins' ? 'Origin trait' : 'Perk'), link: part.link });
       }
       if (w.isExotic) parts.push(...exoticPart(manifest, w.hash));
-      return { slot: SLOT_LABEL[SLOT_BY_BUCKET[w.bucket]], name: w.name, icon: w.icon, typeName: manifest.items[w.hash]?.typeName ?? '', perks, champion: manifest.items[w.hash]?.breaker };
+      return { slot: SLOT_LABEL[SLOT_BY_BUCKET[w.bucket]], name: w.name, icon: w.icon, typeName: manifest.items[w.hash]?.typeName ?? '', perks, champion: manifest.items[w.hash]?.breaker, exotic: w.isExotic ? exoticInfo(manifest, w.hash, inv.equippedPlugs[w.instanceId ?? '']) : undefined };
     });
 
   // Armor
@@ -225,7 +228,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
         detail: `Finishing it adds ${Object.entries(p.upgradeGain).map(([k, v]) => `+${v} ${STAT_LABEL[k as StatKey]}`).join(', ')}.${cost ? ` Cost to finish: ${cost}.` : ''}`,
       });
     }
-    return { slot: SLOT_LABEL[slot], name: p.name, icon: p.icon, tier: p.gearTier, upgradeLevel: p.upgradeLevel, energyUsed, energyCapacity: p.energyCapacity, mods };
+    return { exotic: p.isExotic ? exoticInfo(manifest, p.hash) : undefined, slot: SLOT_LABEL[slot], name: p.name, icon: p.icon, tier: p.gearTier, upgradeLevel: p.upgradeLevel, energyUsed, energyCapacity: p.energyCapacity, mods };
   });
   for (const [h, { n, icon }] of Object.entries(setCount)) parts.push(...setParts(manifest, Number(h), n, icon));
 
@@ -302,6 +305,16 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     const plain = superSwap ? subclass.filter((t) => t.name !== superSwap!.facet) : subclass;
     return { subclass: plain, superSwap, artifact, exotics, otherSubclasses, otherArtifacts };
   };
+
+  // Font mods: a bonus to one stat while you have any Armor Charge.
+  const FONT_POINTS = [0, 20, 40, 50];
+  const fontBonus: Partial<Stats> = {};
+  for (const [h, n] of modCount) {
+    const m = /^(Weapons|Health|Class|Grenade|Super|Melee) Font$/.exec(manifest.items[h]?.name ?? '');
+    if (!m) continue;
+    const k = m[1].toLowerCase() as keyof Stats;
+    fontBonus[k] = Math.min(200 - stats[k], FONT_POINTS[Math.min(n, 3)]);
+  }
 
   // 1. Something is waiting on a resource nothing makes.
   // Fragments, mods, artifact perks and set bonuses are picked for their effect, so one with nothing
@@ -518,6 +531,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     artifact,
     artifactInfo: { equipped: artDef ? summary(artDef) : undefined, slots: artDef ? artDef.tiers.reduce((n, t) => n + t.slots, 0) : 0, ranked },
     stats,
+    fontBonus,
     synergy,
     findings,
     champions,

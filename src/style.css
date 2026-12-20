@@ -354,3 +354,14 @@ a.part-chip:hover { border-color: var(--accent); }
 .insight p { margin: 4px 0 0; line-height: 1.35; }
 .insight .insight-src { font-size: 11px; color: #8d94a0; }
 .insight .insight-src a { color: var(--accent); }
+
+/* Exotic perk + catalyst details */
+.exotic-info { margin-top: 0.6rem; display: grid; gap: 0.5rem; }
+.exotic-perk { border-left: 3px solid #cfb53b; padding: 0.4rem 0.6rem; background: rgba(207, 181, 59, 0.06); border-radius: 4px; }
+.exotic-perk p { margin: 0.35rem 0 0; }
+.exotic-perk .badge { margin-left: 0.4rem; }
+
+/* Font mod bonus (only while you have Armor Charge) */
+.stat-bar .bar { position: relative; }
+.stat-bar .fill.font { position: absolute; top: 0; bottom: 0; background: #4aa3ff; opacity: 0.75; }
+.font-val { color: #4aa3ff; font-weight: 600; }
