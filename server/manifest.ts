@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { env, ROOT } from './env.js';
+import { env, DATA_DIR } from './env.js';
 import { BungieError } from './bungie.js';
 
 /**
@@ -10,7 +10,7 @@ import { BungieError } from './bungie.js';
  * the fields this app uses.
  */
 
-const DIR = path.join(ROOT, '.manifest');
+const DIR = path.join(DATA_DIR, '.manifest');
 const SLIM_FILE = path.join(DIR, 'slim.json');
 /** Bump when the slim format changes, so old copies are rebuilt. */
 const SLIM_FORMAT = 6;

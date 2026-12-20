@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -7,6 +7,14 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 // Locally the settings live in .env. On a host they are set as environment variables instead.
 const envPath = path.join(ROOT, '.env');
 if (existsSync(envPath)) process.loadEnvFile(envPath);
+
+/**
+ * Where the app saves its files: game data and the Clarity copy (.manifest/), sign-ins (.sessions.json)
+ * and the local session key (.session-key). Default: the project folder, so local runs don't change.
+ * On a host, point it at the persistent disk (Railway: DATA_DIR=/data). A relative path counts from the project folder.
+ */
+export const DATA_DIR = path.resolve(ROOT, process.env.DATA_DIR?.trim() || '.');
+mkdirSync(DATA_DIR, { recursive: true });
 
 const production = process.env.NODE_ENV === 'production';
 
