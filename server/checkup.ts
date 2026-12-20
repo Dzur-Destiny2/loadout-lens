@@ -133,7 +133,7 @@ export function buildSynergy(build: Build, manifest: Manifest, setRequirements: 
   const plugs = (build.subclass?.plugs ?? []).map((p) => p.hash);
   // Weapon elements only count when the build lists a weapon for every slot.
   const weapons = build.weapons.length >= 3 ? build.weapons.map((w) => w.hash) : undefined;
-  return analyze(parts, { ...elementContext(manifest, grenadeOf(manifest, plugs), weapons), whose: 'build' });
+  return analyze(parts, { ...elementContext(manifest, grenadeOf(manifest, plugs), weapons, plugs), whose: 'build' });
 }
 
 // ---------- Checkup for a character's current setup
@@ -237,7 +237,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
 
   const weaponHashes = equipped.filter((i) => i.itemType === 3 && WEAPON_SLOTS.includes(SLOT_BY_BUCKET[i.bucket])).map((i) => i.hash);
   const grenade = grenadeOf(manifest, (sub?.sockets ?? []).filter((h): h is number => !!h));
-  const synergy = analyze(parts, elementContext(manifest, grenade, weaponHashes.length >= 3 ? weaponHashes : undefined));
+  const synergy = analyze(parts, elementContext(manifest, grenade, weaponHashes.length >= 3 ? weaponHashes : undefined, (sub?.sockets ?? []).filter((h): h is number => !!h)));
   const nameOf = (key: string) => synergy.parts.find((p) => p.key === key)?.name ?? key;
   const made = new Set(synergy.parts.flatMap((p) => p.makes));
   const used = new Set(synergy.parts.flatMap((p) => p.uses));

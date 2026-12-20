@@ -34,6 +34,8 @@ export interface Context {
   grenade?: { name: string; element?: Element; /** Prismatic: the Transcendence grenade swapped in while Transcendent. */ transcendence?: { name: string; elements: Element[] } };
   /** Elements of the equipped weapons. Leave out when the weapons are not all known. */
   weapons?: Element[];
+  /** Elements of the equipped grenade, melee, Super and aspects (Prismatic ones by their home subclass). */
+  abilities?: Element[];
   /** Lowercase first words of every "X Grenade" in the game, for lists like "Arc Flux, Magnetic, and Fusion Grenades". */
   grenadeStems?: string[];
   /** Whose gear this is, for wording: the player's own, or a creator's build. */
@@ -382,6 +384,10 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
 
   const made = new Set(parts.flatMap((p) => p.makes));
   for (const r of RULES) if (satisfies(made, r.from) || KW.get(r.from)?.free) made.add(r.to);
+  // Data Compendium, Prismatic "Elemental Effects": equipping any Strand ability or aspect lets you
+  // make Tangles, and any Arc one lets you become Amplified (from multiple Arc kills).
+  if (ctx.abilities?.includes('strand')) made.add('tangle');
+  if (ctx.abilities?.includes('arc')) made.add('amplified');
 
   const keywords: KeywordInfo[] = KEYWORDS.filter((k) => k.id !== 'weapons')
     .map((k) => {

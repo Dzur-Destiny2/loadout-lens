@@ -13,7 +13,7 @@ import { BungieError } from './bungie.js';
 const DIR = path.join(DATA_DIR, '.manifest');
 const SLIM_FILE = path.join(DIR, 'slim.json');
 /** Bump when the slim format changes, so old copies are rebuilt. */
-const SLIM_FORMAT = 7;
+const SLIM_FORMAT = 8;
 
 export type Element = 'kinetic' | 'arc' | 'solar' | 'void' | 'stasis' | 'strand';
 export const ELEMENTS: Element[] = ['kinetic', 'arc', 'solar', 'void', 'stasis', 'strand'];
@@ -75,7 +75,7 @@ export interface ItemDef {
   noStack?: boolean;
   /** Large in-game picture (weapons, armor). */
   screenshot?: string;
-  /** Weapons: default damage type. Grenades: their element (Prismatic grenades take the element of their home subclass). */
+  /** Weapons: default damage type. Grenades, melees, Supers and aspects: their element (Prismatic ones take the element of their home subclass). */
   element?: Element;
   /**
    * Weapons: the Champion this weapon stuns on its own. Since mid-2026 every weapon's intrinsic
@@ -288,13 +288,15 @@ async function buildSlim(version: string, paths: Record<string, string>): Promis
     }),
   ) as Manifest['statInfo'];
 
-  // Grenade elements: shared.<element>.grenades; Prismatic copies (hunter.prism.grenades) share the name.
-  const grenadeElement = new Map<string, Element>();
+  // Ability elements: <class|shared>.<element>.<kind>; Prismatic copies (hunter.prism.grenades) share
+  // the name with the one on their home subclass. Class abilities, movement and fragments have none.
+  const ABILITY = /^\w+\.(arc|solar|void|stasis|strand|prism)\.(grenades|melee|supers|aspects|totems)$/;
+  const homeElement = new Map<string, Element>();
   for (const d of Object.values(items)) {
-    const m = d.plugCategory?.match(/^shared\.(arc|solar|void|stasis|strand)\.grenades$/);
-    if (m) grenadeElement.set(d.name, (d.element = m[1] as Element));
+    const m = d.plugCategory?.match(ABILITY);
+    if (m && m[1] !== 'prism') homeElement.set(d.name, (d.element = m[1] as Element));
   }
-  for (const d of Object.values(items)) if (/\.prism\.grenades$/.test(d.plugCategory ?? '')) d.element = grenadeElement.get(d.name);
+  for (const d of Object.values(items)) if (d.plugCategory?.match(ABILITY)?.[1] === 'prism') d.element = homeElement.get(d.name);
 
   const manifest: Manifest = { format: SLIM_FORMAT, version, items, sets, buckets, statInfo, upgradeNext, costs };
   await mkdir(DIR, { recursive: true });
