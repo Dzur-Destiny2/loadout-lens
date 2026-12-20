@@ -3,8 +3,13 @@
  * Runs with `npm run check` (and so in CI). No Bungie data needed: the text is copied below.
  */
 import assert from 'node:assert/strict';
-import { INTERACTIONS } from './interactions.js';
-import { analyze, type Part } from './synergy.js';
+import type { Part } from './synergy.js';
+
+// synergy.ts loads the app's settings, which want Bungie keys. This check never talks to Bungie, and CI
+// and the Docker build have no keys, so give it placeholders before loading.
+for (const k of ['BUNGIE_API_KEY', 'BUNGIE_CLIENT_ID', 'BUNGIE_CLIENT_SECRET']) process.env[k] ||= 'not-used-by-this-check';
+const { INTERACTIONS } = await import('./interactions.js');
+const { analyze } = await import('./synergy.js');
 
 /** Bungie's description of each part, as the app sees it. */
 const TEXT: Record<string, { kind: string; text: string; partName?: string }> = {
