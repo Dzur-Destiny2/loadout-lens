@@ -6,8 +6,9 @@
 import './clips.css';
 
 export interface ClipMod { name: string; icon: string; energy: number }
-export interface SocketClipData { slot: string; name: string; icon: string; cap: number; done: ClipMod[]; mod: ClipMod; pendingAfter: number }
-export interface TradeClipData { slot: string; name: string; icon: string; cap: number; stat: string; tenCost: number; fiveCost: number; others: ClipMod[]; last: ClipMod & { effect?: string } }
+/** sample: the gear is an example (the "How do I…?" list), not the player's own. */
+export interface SocketClipData { sample?: boolean; slot: string; name: string; icon: string; cap: number; done: ClipMod[]; mod: ClipMod; pendingAfter: number }
+export interface TradeClipData { sample?: boolean; slot: string; name: string; icon: string; cap: number; stat: string; tenCost: number; fiveCost: number; others: ClipMod[]; last: ClipMod & { effect?: string } }
 
 type Key = 'menu' | 'A' | 'B' | 'stick';
 type Keys = Record<Key, [glyph: string, name: string]>;
@@ -74,14 +75,14 @@ export function socketClip(d: SocketClipData): Clip {
   const empties = Math.min(d.pendingAfter, Math.max(0, 5 - d.done.length - 1));
   return {
     title: `How to add ${d.mod.name}`,
-    note: `Uses your ${d.name}. The other screen parts are simplified.`,
+    note: d.sample ? `Sample gear: ${d.name}. On your own armor the steps are the same. The other screen parts are simplified.` : `Uses your ${d.name}. The other screen parts are simplified.`,
     scene: `<svg class="cl-world" viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="clsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#140f3a"/><stop offset=".62" stop-color="#4a2f7a"/><stop offset="1" stop-color="#e0845c"/></linearGradient></defs><rect width="800" height="500" fill="url(#clsky)"/><circle cx="590" cy="150" r="92" fill="#f3e6dc"/><path d="M0 330 L90 270 L170 310 L260 240 L360 300 L450 255 L560 315 L660 260 L800 320 V500 H0Z" fill="#6a4a8e" opacity=".75"/><path d="M0 380 L120 320 L210 360 L320 300 L430 370 L540 330 L650 380 L800 340 V500 H0Z" fill="#3a2860"/><path d="M0 430 Q200 395 400 420 T800 415 V500 H0Z" fill="#1a1236"/></svg>
       ${charScreen(d.slot, d.icon)}
       ${panel(d, `<div class="cl-lbl">Mods</div><div class="cl-slots" data-r="slots"></div><div class="cl-picker" data-r="picker"></div><div class="cl-tip" data-r="tip"></div>`)}`,
     base: { screen: 'world', sel: 0, panel: 0, picker: 0, hover: 0, socketed: 0 },
     steps: [
       { txt: (k) => `Press ${k.menu[1]} to open your Character screen.`, acts: [{ key: 'menu', label: 'Character screen', st: { screen: 'char' } }] },
-      { txt: (k) => `Move the cursor to your ${d.slot.toLowerCase()} (${d.name}) with the ${k.stick[1]}.`, acts: [{ to: 'me' }, { to: 'piece', key: 'stick', label: 'Move cursor', st: { sel: 1 } }] },
+      { txt: (k) => `Move the cursor to ${d.sample ? 'the' : 'your'} ${d.slot.toLowerCase()} (${d.name}) with the ${k.stick[1]}.`, acts: [{ to: 'me' }, { to: 'piece', key: 'stick', label: 'Move cursor', st: { sel: 1 } }] },
       { txt: (k) => `Press ${k.A[1]} to inspect it.`, acts: [{ key: 'A', label: 'Inspect', st: { panel: 1 } }] },
       { txt: (k) => `Move to an empty mod slot (the + square) and press ${k.A[1]}.`, acts: [{ to: 'slot', key: 'A', label: 'Open mod slot', st: { picker: 1 } }] },
       { txt: () => `Find ${d.mod.name}. The gold squares show the ${d.mod.energy} energy it will use.`, acts: [{ to: 'mod', key: 'stick', label: d.mod.name, st: { hover: 1 } }] },
@@ -119,7 +120,7 @@ export function tradeClip(d: TradeClipData): Clip {
   const L = d.last;
   return {
     title: `Why +5 ${d.stat}, not +10?`,
-    note: `Real costs for your ${d.name}, from Bungie's game data.`,
+    note: d.sample ? `Sample gear: ${d.name}. Real costs from Bungie's game data.` : `Real costs for your ${d.name}, from Bungie's game data.`,
     scene: panel(d, `<div class="cl-slots" data-r="slots"></div><div class="cl-picker" data-r="picker"></div><div class="cl-tip" data-r="tip"></div>`) +
       `<div class="cl-verdict" data-r="verdict">
         <div class="cl-trade"><div class="cl-card lose"><b>−5 ${esc(d.stat)}</b><p>+10 ${esc(d.stat)} Mod → Minor ${esc(d.stat)} Mod (+5)</p></div><div class="cl-arrow">→</div>
@@ -128,7 +129,7 @@ export function tradeClip(d: TradeClipData): Clip {
       </div>`,
     base: { gen: 10, last: 0, picker: null, hover: null, flash: null, verdict: 0 },
     steps: [
-      { txt: () => `Your ${d.name} has ${d.cap} energy. With a +10 ${d.stat} Mod (${d.tenCost}) and your other mods (${others}), ${withTen} is used.`, acts: [{ to: 'en', label: `${withTen} of ${d.cap} used` }] },
+      { txt: () => `${d.sample ? 'This' : 'Your'} ${d.name} has ${d.cap} energy. With a +10 ${d.stat} Mod (${d.tenCost}) and ${d.sample ? 'the' : 'your'} other mods (${others}), ${withTen} is used.`, acts: [{ to: 'en', label: `${withTen} of ${d.cap} used` }] },
       { txt: (k) => `Move to the empty slot and press ${k.A[1]}.`, acts: [{ to: 'last', key: 'A', label: 'Open slot', st: { picker: 'mods' } }] },
       { txt: () => `Hover ${L.name}. It needs ${L.energy} energy but only ${left} left, so it won't go in.`, acts: [{ to: 'pick', key: 'stick', label: "Doesn't fit", st: { hover: 'last' } }] },
       { txt: (k) => `Press ${k.B[1]} to close the list. Then select the stat mod (+10) and press ${k.A[1]}.`, acts: [{ key: 'B', label: 'Close', st: { picker: null, hover: null } }, { to: 'gen', key: 'A', label: 'Open stat slot', st: { picker: 'stat' } }] },
