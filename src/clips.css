@@ -201,3 +201,4 @@ dialog.clip::backdrop { background: rgba(0, 0, 0, .7); }
 .fl-tile.marked, .fl-slot.marked { background: linear-gradient(160deg, #1f5a7a, #12324a); border-style: solid; }
 .fl-row em { position: absolute; right: 1.2cqw; top: 50%; transform: translateY(-50%); }
 .fl-scr.dark::after { background: rgba(0, 0, 0, .62); }
+.fl-slot.marked b { display: none; }

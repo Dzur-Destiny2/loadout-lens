@@ -5,7 +5,7 @@
  * Planned clips are listed as "coming soon" so testers can say which they want first.
  */
 import { saveLoadoutClip, socketClip, tradeClip, type Clip, type ClipMod } from './clips.js';
-import { attunementClip, tuningClip, vaultFromCharacter, vaultInOrbit } from './flows.js';
+import { artifactClip, attunementClip, fireteamClip, subclassClip, tuningClip, vaultFromCharacter, vaultInOrbit } from './flows.js';
 
 export interface Samples {
   armor: ClipMod;
@@ -56,14 +56,14 @@ export const HOWTOS: HowTo[] = [
       others: [s.firepower, s.firepower], last: s.firepower,
     }),
   },
-  { title: 'Use the Fireteam Finder', blurb: 'Find other players for raids, dungeons and anything else, right from the game.' },
+  { title: 'Use the Fireteam Finder', blurb: 'Find other players for raids, dungeons and anything else, right from the game.', make: () => fireteamClip() },
   {
     title: 'Save a loadout in game',
     blurb: 'Save your gear, subclass and artifact perks so one button puts it all back.',
     make: () => saveLoadoutClip({ sample: true }),
   },
-  { title: 'Pick an artifact and its perks', blurb: 'Choose the artifact that fits your build, then fill its 3 tiers.' },
-  { title: 'Change aspects and fragments', blurb: 'Open your subclass and swap what it does.' },
+  { title: 'Pick an artifact and its perks', blurb: 'Choose the artifact that fits your build, then fill its 3 tiers.', make: () => artifactClip() },
+  { title: 'Change aspects and fragments', blurb: 'Open your subclass and swap what it does.', make: () => subclassClip() },
   { title: 'Use a tuning slot', blurb: 'Trade a few points of one stat for another on Tier 5 armor, or balance the lowest ones.', make: () => tuningClip() },
   { title: 'Open my vault from the Character screen', blurb: 'Store gear fast in vault mode, or open the full vault and filter it.', make: () => vaultFromCharacter() },
   { title: 'Open my vault in Orbit', blurb: 'Reach your vault from Orbit, between activities, and clear out what you never use.', make: () => vaultInOrbit() },

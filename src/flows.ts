@@ -212,3 +212,143 @@ export const tuningClip = (): Clip => flowClip({
     backOut(),
   ],
 });
+
+// ---------- Pick an artifact and its perks
+
+const perkRow = (pre: string, y: number): Box[] => [0, 1, 2, 3, 4, 5, 6].map((i) => ({ id: `${pre}${i}`, k: 'slot', x: 8 + i * 6.4 + (i >= 2 ? 1.6 : 0) + (i >= 5 ? 1.6 : 0), y, w: 5.2, h: 8.3, t: '+', done: '✓' }));
+
+export const artifactClip = (): Clip => flowClip({
+  title: 'How to pick an artifact and its perks',
+  note: 'All 7 artifacts are free to equip, and each keeps its own perks. Save the finished setup as a loadout. The screen parts are simplified.',
+  screens: {
+    world: WORLD_SCR,
+    char: {
+      ...CHAR,
+      boxes: [
+        ...charBoxes(),
+        ...[0, 1, 2, 3, 4, 5, 6].map((i) => tile(`l${i}`, 6 + (i % 2) * 6.6, 30 + Math.floor(i / 2) * 11, 5.6)),
+        tip('tipa', 36, 40, 26, 22, 'Tablet of Ruin · Equip · Details', 'Works best with: the elements and weapons shown. Pick the one that fits your build.'),
+      ],
+    },
+    art: {
+      title: 'TABLET OF RUIN', sub: 'Artifact · Tier 1 · Tier 2 · Tier 3',
+      boxes: [
+        ...perkRow('p', 22),
+        { id: 'reset', k: 'btn', x: 62, y: 23, w: 16, h: 7, t: 'RESET ARTIFACT' },
+        ...grid('o', 8, 40, 7, 2, 5.2),
+        tip('tipr', 60, 34, 26, 16, 'Reset Artifact', 'Clears the perks so you can pick again. Free.'),
+        tip('tipo', 52, 44, 30, 16, 'Photonic Flare · Apply', 'Hover a perk to read it. Press A to apply.'),
+      ],
+    },
+  },
+  steps: [
+    openChar,
+    { txt: () => 'Move to your artifact slot, below your weapons. The artifacts you can use show next to it.', acts: [{ to: 'char.art', key: 'stick', label: 'Artifact', st: { sel: 'char.art' } }] },
+    { txt: (k) => `Hover each one to see what it works best with. Press ${k.A[1]} to equip the one that fits. It's free.`, acts: [{ to: 'char.l3', key: 'stick', label: 'Equip', st: { sel: 'char.l3', tip: 'char.tipa' } }, { key: 'A', label: 'Equip', st: { mark: 'char.l3' } }] },
+    { txt: (k) => `Press ${k.Y[1]} for its details. That's where its perks are.`, acts: [{ key: 'Y', label: 'Details', st: { screen: 'art', tip: '', sel: null } }] },
+    { txt: (k) => `To start over, select Reset Artifact and hold ${k.A[1]}. It costs nothing.`, acts: [{ to: 'art.reset', key: 'A', label: 'Reset (hold)', st: { sel: 'art.reset', tip: 'art.tipr' } }] },
+    { txt: (k) => `Select a slot in tier 1, hover a perk to read it, and press ${k.A[1]} to apply it.`, acts: [{ to: 'art.p0', key: 'A', label: 'Tier 1 slot', st: { sel: 'art.p0', tip: '' } }, { to: 'art.o4', key: 'stick', label: 'Photonic Flare', st: { sel: 'art.o4', tip: 'art.tipo' } }, { key: 'A', label: 'Apply', st: { mark: 'art.p0', tip: '' } }] },
+    { txt: () => 'Fill tier 1, then tier 2. Tier 3 opens every perk, so a later slot can also take an earlier tier\'s perk.', acts: [{ to: 'art.p2', label: 'Tier 2', st: { sel: 'art.p2', mark: 'art.p0 art.p1 art.p2 art.p3 art.p4' } }, { to: 'art.p6', label: 'Tier 3', st: { sel: 'art.p6', mark: 'art.p0 art.p1 art.p2 art.p3 art.p4 art.p5 art.p6' } }], hold: 2600 },
+    backOut(),
+  ],
+});
+
+// ---------- Change aspects and fragments
+
+export const subclassClip = (): Clip => flowClip({
+  title: 'How to change aspects and fragments',
+  note: 'Each aspect shows how many fragment slots it adds. Abilities (grenade, melee, class ability, Super) change the same way. The screen parts are simplified.',
+  screens: {
+    world: WORLD_SCR,
+    char: CHAR,
+    pick: {
+      title: 'CHARACTER', sub: 'Select Light or Darkness subclasses',
+      boxes: [
+        ...['Solar', 'Arc', 'Void', 'Strand', 'Stasis'].map((t, i) => tile(`s${i}`, 14 + i * 9, 30, 7, '◆', t)),
+        tip('tips', 58, 22, 26, 20, 'Stormcaller · Equip · Details', 'Arc subclass. A equips it, Y opens its details.'),
+      ],
+    },
+    sub: {
+      title: 'STORMCALLER', sub: 'Abilities · Aspects · Fragments',
+      boxes: [
+        { id: 'la', k: 'label', x: 8, y: 18, w: 20, h: 4, t: 'Abilities' }, ...grid('b', 8, 23, 5, 1, 4.6),
+        { id: 'lb', k: 'label', x: 42, y: 18, w: 20, h: 4, t: 'Aspects' }, ...grid('x', 42, 23, 2, 1, 4.6).map((b) => ({ ...b, done: '✓' })),
+        { id: 'lc', k: 'label', x: 8, y: 37, w: 20, h: 4, t: 'Fragments' },
+        ...[0, 1, 2, 3, 4].map((i): Box => ({ id: `f${i}`, k: i < 3 ? 'tile' : 'slot', x: 8 + i * 5.5, y: 42, w: 4.6, h: 7.4, t: i < 3 ? '' : '+', done: '✓' })),
+        ...grid('o', 8, 58, 8, 1, 4.6),
+        tip('tipx', 56, 30, 30, 18, 'Arc Soul · Fragment Slots (2) · Apply', 'The dots show how many fragment slots this aspect adds.'),
+        tip('tipf', 56, 50, 30, 16, 'Empty Fragment Socket', 'Fragments change how your abilities work.'),
+      ],
+    },
+  },
+  steps: [
+    openChar,
+    { txt: (k) => `Move to your subclass (the big icon above your weapons) and press ${k.A[1]}.`, acts: [{ to: 'char.sub', key: 'A', label: 'Subclass', st: { sel: 'char.sub', screen: 'pick' } }] },
+    { txt: (k) => `Pick a subclass. Press ${k.A[1]} to equip it, or ${k.Y[1]} for its details.`, acts: [{ to: 'pick.s1', key: 'stick', label: 'Stormcaller', st: { sel: 'pick.s1', tip: 'pick.tips' } }, { key: 'Y', label: 'Details', st: { screen: 'sub', tip: '', sel: null } }] },
+    { txt: () => 'Move to an aspect slot. The aspects you can use show below it.', acts: [{ to: 'sub.x1', key: 'stick', label: 'Aspect', st: { sel: 'sub.x1' } }] },
+    { txt: (k) => `Hover one to read it, including how many fragment slots it adds. Press ${k.A[1]} to apply it.`, acts: [{ to: 'sub.o2', key: 'stick', label: 'Arc Soul', st: { sel: 'sub.o2', tip: 'sub.tipx' } }, { key: 'A', label: 'Apply', st: { mark: 'sub.x1', tip: '' } }] },
+    { txt: (k) => `Move to an empty fragment slot (+), pick a fragment and press ${k.A[1]}.`, acts: [{ to: 'sub.f3', key: 'stick', label: 'Fragment', st: { sel: 'sub.f3', tip: 'sub.tipf' } }, { to: 'sub.o5', key: 'A', label: 'Apply', st: { sel: 'sub.o5', tip: '', mark: 'sub.x1 sub.f3' } }] },
+    { txt: () => 'Grenade, melee, class ability and Super change the same way: move to the slot and pick one.', acts: [{ to: 'sub.b4', key: 'stick', label: 'Abilities', st: { sel: 'sub.b4' } }], hold: 2400 },
+    backOut(),
+  ],
+});
+
+// ---------- Use the Fireteam Finder
+
+export const fireteamClip = (): Clip => flowClip({
+  title: 'How to use the Fireteam Finder',
+  note: 'Another way in: open an activity in the Director (a Nightfall, say) and pick Find. If you join someone else\'s listing, pick Ready Up in the lobby so the leader knows. The screen parts are simplified.',
+  screens: {
+    orbit: { bg: 'orbit', bar: 'Announcements · Menu · ✚ Vault', boxes: [{ id: 'jour', k: 'btn', x: 30, y: 74, w: 18, h: 6, t: 'VIEW JOURNEY' }, { id: 'dir', k: 'btn', x: 52, y: 74, w: 18, h: 6, t: 'OPEN DIRECTOR' }] },
+    dir: {
+      title: 'DIRECTOR',
+      boxes: [
+        { id: 'tabs', k: 'tab', x: 40, y: 4, w: 34, h: 5, t: 'STORE · REWARDS PASS · QUESTS · MAP · DESTINATIONS' },
+        { id: 'ff', k: 'tile', x: 76, y: 3.4, w: 3.8, h: 6.1, t: '👥' },
+        tip('tipff', 58, 12, 28, 14, 'Fireteam Finder', 'Find players for any activity, or make a listing.'),
+      ],
+    },
+    home: { title: 'FIRETEAM FINDER', boxes: [{ id: 'search', k: 'btn', x: 20, y: 34, w: 24, h: 14, t: 'VIEW LISTINGS', s: 'Search and Apply' }, { id: 'create', k: 'btn', x: 56, y: 34, w: 24, h: 14, t: 'CREATE', s: 'Make your own listing' }] },
+    create: {
+      title: 'CREATE', sub: 'Create a listing',
+      boxes: [
+        ...['Dungeons', 'Raids', 'Pantheon', 'Campaign', 'World', 'Fireteam Ops', 'Pinnacle Ops', 'Arena Ops'].map((t, i): Box => ({ id: `c${i}`, k: 'banner', x: 8 + i * 10.4, y: 18, w: 9, h: 56, t })),
+      ],
+    },
+    set: {
+      title: 'LISTING SETTINGS',
+      boxes: [
+        { id: 'title', k: 'row', x: 6, y: 18, w: 26, h: 7, t: 'Title', done: 'Beginner friendly' },
+        { id: 'tags', k: 'row', x: 6, y: 27, w: 26, h: 7, t: 'Tags' },
+        { id: 'join', k: 'row', x: 6, y: 38, w: 26, h: 7, t: '◀  Auto Join  ▶', done: 'Application Required' },
+        { id: 'online', k: 'row', x: 6, y: 47, w: 26, h: 7, t: 'Online Players Only' },
+        { id: 'size', k: 'row', x: 6, y: 56, w: 26, h: 7, t: 'Fireteam Size: 3 Players' },
+        { id: 'mic', k: 'row', x: 6, y: 65, w: 26, h: 7, t: 'Mic Not Required' },
+        { id: 'go', k: 'btn', x: 64, y: 70, w: 22, h: 7, t: 'CREATE LISTING' },
+        tip('tipj', 36, 36, 30, 16, 'Application Required', 'Auto Join lets players straight in. Application Required means you review each one.'),
+      ],
+    },
+    lobby: {
+      title: 'FIRETEAM FINDER LOBBY', sub: 'Beginner friendly',
+      boxes: [
+        { id: 'p1', k: 'row', x: 56, y: 20, w: 30, h: 8, t: 'You · Fireteam Leader' },
+        { id: 'p2', k: 'row', x: 56, y: 30, w: 30, h: 8, t: 'Player 2', done: '✓ Ready' },
+        { id: 'review', k: 'row', x: 56, y: 40, w: 30, h: 7, t: 'Review Applications' },
+        { id: 'cancel', k: 'btn', x: 8, y: 72, w: 20, h: 7, t: 'CANCEL LISTING' },
+        { id: 'summon', k: 'btn', x: 62, y: 72, w: 24, h: 7, t: 'SUMMON FIRETEAM' },
+      ],
+    },
+  },
+  steps: [
+    { txt: (k) => `In Orbit, select Open Director and press ${k.A[1]}.`, acts: [{ to: 'orbit.dir', key: 'A', label: 'Open Director', st: { sel: 'orbit.dir', screen: 'dir' } }] },
+    { txt: (k) => `Go to the Fireteam Finder tab at the top (the little people) and press ${k.A[1]}.`, acts: [{ to: 'dir.ff', key: 'stick', label: 'Fireteam Finder', st: { sel: 'dir.ff', tip: 'dir.tipff' } }, { key: 'A', label: 'Open', st: { screen: 'home', tip: '' } }] },
+    { txt: (k) => `View Listings to find a group and Apply. Or pick Create to make your own: press ${k.A[1]}.`, acts: [{ to: 'home.search', label: 'View Listings', st: { sel: 'home.search' } }, { to: 'home.create', key: 'A', label: 'Create', st: { sel: 'home.create', screen: 'create' } }] },
+    { txt: (k) => `Pick the kind of activity, then the activity itself, and press ${k.A[1]} to confirm.`, acts: [{ to: 'create.c5', key: 'A', label: 'Select', st: { sel: 'create.c5', screen: 'set' } }] },
+    { txt: () => 'Give it a title. If you\'re new, "beginner friendly" tells people what to expect.', acts: [{ to: 'set.title', key: 'A', label: 'Title', st: { sel: 'set.title', mark: 'set.title' } }] },
+    { txt: (k) => `Join settings: press ${k.right[1]} to switch between Auto Join and Application Required.`, acts: [{ to: 'set.join', key: 'right', label: 'Application Required', st: { sel: 'set.join', tip: 'set.tipj', mark: 'set.title set.join' } }], hold: 2200 },
+    { txt: (k) => `Select Create Listing and press ${k.A[1]}.`, acts: [{ to: 'set.go', key: 'A', label: 'Create Listing', st: { sel: 'set.go', tip: '', screen: 'lobby' } }] },
+    { txt: () => 'In the lobby, Review Applications to accept players. Wait until everyone is Ready.', acts: [{ to: 'lobby.review', key: 'A', label: 'Review Applications', st: { sel: 'lobby.review' } }, { to: 'lobby.p2', label: 'Ready', st: { sel: 'lobby.p2', mark: 'lobby.p2' } }] },
+    { txt: () => 'Then pick Summon Fireteam and close your menus. The leader can also invite each player from their details.', acts: [{ to: 'lobby.summon', key: 'A', label: 'Summon Fireteam', st: { sel: 'lobby.summon' } }], hold: 2400 },
+    { txt: () => 'When you\'re done, pick Cancel Listing. Listings stay open until you cancel them.', acts: [{ to: 'lobby.cancel', key: 'A', label: 'Cancel Listing', st: { sel: 'lobby.cancel' } }], hold: 3200 },
+  ],
+});
