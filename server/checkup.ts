@@ -33,7 +33,10 @@ export interface Finding {
 
 export interface ChampionCheck {
   type: 'Barrier' | 'Overload' | 'Unstoppable';
-  /** What lets you stun this champion type now. */
+  /**
+   * Extra stuns from artifact perks and exotic perks. Every weapon also has its own built-in
+   * stun, which Bungie's data does not expose, so an empty list does NOT mean you can't stun it.
+   */
   covered: { what: string; via: string }[];
   /** Perks that would stun it if you equipped the weapon they name. */
   idle: { perk: string; needs: string }[];
@@ -360,7 +363,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     });
   }
 
-  // 6. Artifact perks for weapons you are not using, and champion coverage.
+  // 6. Artifact perks for weapons you are not using, and extra champion stuns they give.
   const typesEquipped = new Set(weapons.map((w) => w.typeName));
   const champions: ChampionCheck[] = CHAMPIONS.map((c) => ({ type: c.type, covered: [], idle: [] }));
   for (const h of art?.perks ?? []) {
@@ -387,10 +390,8 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     const text = (manifest.items[w.hash]?.intrinsics ?? []).map((h) => manifest.items[h]?.effect ?? '').join(' ');
     for (const c of CHAMPIONS) if (c.re.test(text)) champions.find((x) => x.type === c.type)!.covered.push({ what: w.name, via: 'its exotic perk' });
   }
-  const uncovered = champions.filter((c) => !c.covered.length).map((c) => c.type);
-  if (uncovered.length && champions.some((c) => c.covered.length || c.idle.length)) {
-    findings.push({ level: 'improve', title: `Nothing you have equipped can stun ${uncovered.join(' or ')} champions`, detail: 'In activities with champions, check the Champions section below and equip a weapon one of your artifact perks covers.' });
-  }
+  // No "nothing can stun" warning: every weapon has a built-in champion stun, and Bungie's
+  // data doesn't say which type, so the app can't know you're uncovered (private issue #1).
 
   // 7. Artifact points.
   if (art && inv.artifactLevel > art.pointsUsed) {
