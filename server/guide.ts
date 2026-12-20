@@ -5,6 +5,7 @@ import type { OptimizeResult } from './optimizer.js';
 import type { ArmorPiece, Inventory } from './profile.js';
 import { statModHash, tuningHash } from './apply.js';
 import type { HowToGet } from './compare.js';
+import { insightFor } from './clarity.js';
 
 /**
  * Beginner step-by-step guide: everything shown with its in-game icon, exact name,
@@ -23,6 +24,8 @@ export interface Tile {
   label?: string;
   /** What it replaces, when changing something. */
   replaces?: string;
+  /** Clarity's Community Insights for it, exactly as written there. */
+  insight?: string[];
 }
 
 /** One material line: "12,300 Glimmer (you have 250,000)". */
@@ -42,6 +45,8 @@ export interface GuideArmor {
   mods: Tile[];
   energyUsed: number;
   energyCapacity: number;
+  /** Present when a +10 stat mod would not fit with this piece's other mods, so a +5 was picked instead. */
+  statSwap?: { stat: string; tenCost: number; fiveCost: number };
   /** Present when the piece is not fully upgraded. The stats shown already assume it is. */
   upgrade?: { level: number; gain: string; cost?: Cost[] };
 }
@@ -76,7 +81,7 @@ export interface Guide {
 const tile = (manifest: Manifest, hash: number, done: boolean, extra: Partial<Tile> = {}): Tile => {
   const d = manifest.items[hash];
   const isArmorMod = d?.plugCategory?.startsWith('enhancements.');
-  return { hash, name: d?.name || 'Unknown', icon: d?.icon ?? '', effect: d?.effect, energy: isArmorMod ? d?.energyCost : undefined, done, ...extra };
+  return { hash, name: d?.name || 'Unknown', icon: d?.icon ?? '', effect: d?.effect, energy: isArmorMod ? d?.energyCost : undefined, insight: insightFor(hash), done, ...extra };
 };
 
 function costLines(manifest: Manifest, inv: Inventory, list: { hash: number; count: number }[]): Cost[] {
@@ -185,6 +190,13 @@ export function buildGuide(
       if (pp.artifice) {
         mods.push({ hash: 0, name: `${STAT_LABEL[pp.artifice]} Forged`, icon: '', done: false, label: 'Artifice', effect: `+3 ${STAT_LABEL[pp.artifice]}. Slot it by hand: the app cannot set artifice mods.` });
       }
+      const energyUsed = mods.reduce((sum, m) => sum + (m.energy ?? 0), 0);
+      let statSwap: GuideArmor['statSwap'];
+      if (pp.statMod?.size === 5) {
+        const cost = (size: 10 | 5, fallback: number) => manifest.items[statModHash(manifest, pp.statMod!.stat, size) ?? 0]?.energyCost ?? fallback;
+        const tenCost = cost(10, 3), fiveCost = cost(5, 1);
+        if (energyUsed - fiveCost + tenCost > piece.energyCapacity) statSwap = { stat: STAT_LABEL[pp.statMod.stat], tenCost, fiveCost };
+      }
       return {
         slot: SLOT_LABEL[pp.slot],
         name: piece.name,
@@ -197,8 +209,9 @@ export function buildGuide(
         where: whereOf(piece.instanceId),
         equipped: piece.location === characterId && piece.equipped,
         mods,
-        energyUsed: mods.reduce((sum, m) => sum + (m.energy ?? 0), 0),
+        energyUsed,
         energyCapacity: piece.energyCapacity,
+        statSwap,
         upgrade:
           piece.upgradeLevel < MASTERWORK_LEVEL
             ? {

@@ -14,6 +14,7 @@ import { checkup } from './checkup.js';
 import { STAT_KEYS } from './manifest.js';
 import type { Targets } from './optimizer.js';
 import { buildPlan, executePlan, getPlan } from './apply.js';
+import { startClarity } from './clarity.js';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const withError = (text: string) => '/?error=' + encodeURIComponent(text);
@@ -169,6 +170,8 @@ app.post('/api/apply', sameOrigin, express.json(), async (req, res) => {
     res.end();
   }
 });
+
+void startClarity();
 
 if (env.production) {
   // Hosted: serve the built page (npm run build) over plain HTTP; the host adds HTTPS in front.

@@ -1,3 +1,5 @@
+import { playClip, socketClip, tradeClip, type ClipMod } from './clips.js';
+
 // ---------- Types (mirror server/compare.ts) ----------
 type StatKey = 'weapons' | 'health' | 'class' | 'grenade' | 'super' | 'melee';
 type Status = 'done' | 'change' | 'missing';
@@ -10,7 +12,7 @@ interface PieceRow { upgradeLevel: number;
 }
 interface Result { totals: Record<StatKey, number>; baseTotals: Record<StatKey, number>; moves: number; setsMet: boolean; combosChecked: number; pieceRows: PieceRow[] }
 interface HowToGet { source?: string; dbUrl: string; guideUrl: string }
-interface Tile { hash: number; name: string; icon: string; effect?: string; energy?: number; done: boolean; label?: string; replaces?: string; link?: string }
+interface Tile { hash: number; name: string; icon: string; effect?: string; energy?: number; done: boolean; label?: string; replaces?: string; link?: string; insight?: string[] }
 interface SynPart { key: string; hash: number; name: string; icon: string; kind: string; count: number; link?: string; uses: string[]; makes: string[] }
 interface Synergy {
   parts: SynPart[];
@@ -22,7 +24,7 @@ interface Synergy {
   inactive: { part: string; what: 'grenade' | 'weapon'; wants: string[]; reason: string; dead: boolean }[];
   damage: { id: 'empower' | 'debuff' | 'surge'; label: string; help: string; parts: string[] }[];
 }
-interface TileLite { hash: number; name: string; icon: string; effect?: string; label?: string; energy?: number; link?: string }
+interface TileLite { hash: number; name: string; icon: string; effect?: string; label?: string; energy?: number; link?: string; insight?: string[] }
 interface Checkup {
   character: { id: string; className: string; light: number };
   characters: { id: string; className: string; light: number }[];
@@ -37,7 +39,7 @@ interface Checkup {
   compendium: { home: string; mechanics: string };
 }
 interface Cost { hash: number; name: string; icon: string; count: number; have: number }
-interface GuideArmor { upgrade?: { level: number; gain: string; cost?: Cost[] }; slot: string; name: string; icon: string; screenshot?: string; tier: number; archetype: string; strongest: string; set?: string; where: string; equipped: boolean; mods: Tile[]; energyUsed: number; energyCapacity: number }
+interface GuideArmor { upgrade?: { level: number; gain: string; cost?: Cost[] }; slot: string; name: string; icon: string; screenshot?: string; tier: number; archetype: string; strongest: string; set?: string; where: string; equipped: boolean; mods: Tile[]; energyUsed: number; energyCapacity: number; statSwap?: { stat: string; tenCost: number; fiveCost: number } }
 interface GuideWeapon { slot: string; name: string; icon: string; screenshot?: string; typeName: string; where?: string; equipped: boolean; owned: boolean; copies: number; standIn?: { name: string; icon: string; where: string }; howToGet?: HowToGet }
 interface Guide {
   className: string;
@@ -651,6 +653,21 @@ function cleanText(t: string): string {
   }).replace(/\s+:/g, ':').replace(/\s{2,}/g, ' ');
 }
 
+/**
+ * Clarity's measured numbers, shown exactly as written there, clearly marked as theirs,
+ * with a link to report a mistake to them (their usage rules: d2clarity.com/partnerships).
+ */
+function insightEl(lines: string[]) {
+  return h('details', { className: 'insight' },
+    h('summary', {}, 'Community Insights'),
+    ...lines.map((l) => h('p', {}, l)),
+    h('p', { className: 'insight-src' },
+      'From ', h('a', { href: 'https://d2clarity.com', target: '_blank', rel: 'noopener' }, 'Clarity'),
+      ', not Loadout Lens. Numbers split by | go with 1|2|3 copies. ',
+      h('a', { href: 'https://d2clarity.com/discord', target: '_blank', rel: 'noopener' }, 'Report a mistake to Clarity'), '.'),
+  );
+}
+
 /** One mod / ability / perk: picture, exact in-game name, what it does. */
 function tileEl(t: Tile) {
   const pic = t.icon ? h('img', { className: 'tile-icon', src: t.icon, alt: '', loading: 'lazy' }) : h('div', { className: 'tile-icon blank' }, '?');
@@ -660,6 +677,7 @@ function tileEl(t: Tile) {
       t.label ? h('div', { className: 'tile-label' }, t.label) : null,
       h('div', { className: 'tile-name' }, t.name),
       t.effect ? h('div', { className: 'tile-effect', title: cleanText(t.effect) }, cleanText(t.effect)) : null,
+      t.insight?.length ? insightEl(t.insight) : null,
       t.link ? h('a', { className: 'tile-link', href: t.link, target: '_blank', rel: 'noopener', title: 'Exact numbers in the Destiny Data Compendium' }, 'Numbers ↗') : null,
       t.done ? h('div', { className: 'tile-status ok' }, 'Already set') : t.replaces ? h('div', { className: 'tile-status' }, `Replaces: ${t.replaces}`) : null,
     ),
@@ -700,6 +718,38 @@ function upgradeBox(u: NonNullable<GuideArmor['upgrade']>) {
       ? h('div', {}, h('div', { className: 'small muted' }, 'Cost to finish:'), costList(u.cost))
       : h('p', { className: 'small muted' }, 'Bungie did not list the upgrade cost for this piece. Check it in game.'),
   );
+}
+
+/** "Show me how" buttons under an armor card: animated clips that use this piece's real mods and energy. */
+function clipButtons(p: GuideArmor) {
+  const asMod = (m: Tile): ClipMod => ({ name: m.name, icon: m.icon, energy: m.energy ?? 0 });
+  const sockets = p.mods.filter((m) => (m.label === 'Mod' || m.label === 'Stat mod') && m.energy !== undefined);
+  const pending = sockets.filter((m) => !m.done);
+  const btns: HTMLButtonElement[] = [];
+  const add = (text: string, open: () => void) => {
+    const b = h('button', { className: 'clip-btn', type: 'button' }, text);
+    b.addEventListener('click', open);
+    btns.push(b);
+  };
+  if (pending.length) {
+    add('▶ Show me how to add a mod', () => playClip(socketClip({
+      slot: p.slot, name: p.name, icon: p.icon, cap: p.energyCapacity,
+      done: sockets.filter((m) => m.done && (m.energy ?? 0) > 0).map(asMod),
+      mod: asMod(pending[0]), pendingAfter: pending.length - 1,
+    })));
+  }
+  if (p.statSwap) {
+    const others = p.mods.filter((m) => m.label !== 'Stat mod' && (m.energy ?? 0) > 0);
+    const at = others.map((m) => m.label).lastIndexOf('Mod');
+    if (at >= 0) {
+      const last = others.splice(at, 1)[0];
+      add(`▶ Why +5 ${p.statSwap.stat}, not +10?`, () => playClip(tradeClip({
+        slot: p.slot, name: p.name, icon: p.icon, cap: p.energyCapacity, ...p.statSwap!,
+        others: others.map(asMod), last: { ...asMod(last), effect: last.effect ? cleanText(last.effect) : undefined },
+      })));
+    }
+  }
+  return btns.length ? h('div', { className: 'clip-btns' }, ...btns) : null;
 }
 
 function renderGuide(c: Comparison) {
@@ -743,6 +793,7 @@ function renderGuide(c: Comparison) {
                 `Mods for this piece: ${p.energyUsed} of ${p.energyCapacity} energy`,
                 p.energyUsed > p.energyCapacity ? ' (too much: drop the lowest-value mod)' : ''),
               h('div', { className: 'tiles' }, ...p.mods.map(tileEl)),
+              clipButtons(p),
             )
           : h('p', { className: 'muted small' }, 'No mods needed on this piece.'),
       ),
