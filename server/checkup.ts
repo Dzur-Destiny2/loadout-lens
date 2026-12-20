@@ -1,9 +1,10 @@
 import { ARMOR_SLOTS, SLOT_BY_BUCKET, SLOT_LABEL, WEAPON_SLOTS, type Build, type Slot } from './dim.js';
-import { ELEMENT_LABEL, MASTERWORK_LEVEL, STAT_KEYS, STAT_LABEL, type Champion, type Manifest, type StatKey } from './manifest.js';
+import { ARTIFACT_BUCKET, ELEMENT_LABEL, MASTERWORK_LEVEL, STAT_KEYS, STAT_LABEL, type Champion, type Element, type Manifest, type StatKey } from './manifest.js';
 import { zeroStats, type Inventory, type Stats } from './profile.js';
 import { analyze, read, type Part, type Synergy } from './synergy.js';
 import { insightFor } from './clarity.js';
 import { COMPENDIUM_HOME, compendiumLink, elementContext, exoticPart, grenadeOf, plugPart, setParts } from './parts.js';
+import { artifactDef, rankArtifacts, summary, type ArtifactFit, type ArtifactSummary } from './artifacts.js';
 
 /**
  * "Check my setup": reads what a character has equipped right now (subclass, weapons and their
@@ -44,6 +45,8 @@ export interface Checkup {
   weapons: { slot: string; name: string; icon: string; typeName: string; perks: TileLite[]; champion?: Champion }[];
   armor: { slot: string; name: string; icon: string; tier: number; upgradeLevel: number; energyUsed: number; energyCapacity: number; mods: TileLite[] }[];
   artifact: TileLite[];
+  /** The equipped artifact, and all artifacts ranked by how well they fit this setup. */
+  artifactInfo: { equipped?: ArtifactSummary; slots: number; ranked: ArtifactFit[] };
   stats: Stats;
   synergy: Synergy;
   findings: Finding[];
@@ -400,9 +403,27 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     });
   }
 
-  // 7. Artifact points.
-  if (art && inv.artifactLevel > art.pointsUsed) {
-    findings.push({ level: 'info', title: `You may have ${inv.artifactLevel - art.pointsUsed} artifact point${inv.artifactLevel - art.pointsUsed > 1 ? 's' : ''} to spend`, detail: 'Open the Seasonal Artifact on this character and unlock more perks.' });
+  // 7. The artifact: is one equipped, is it the right one for this setup, are its slots full?
+  const artDef = artifactDef(manifest, art?.hash);
+  const ranked = rankArtifacts(manifest, {
+    subclass: sub ? manifest.items[sub.hash]?.element : undefined,
+    weaponTypes: weapons.map((w) => w.typeName),
+    weaponElements: weaponHashes.map((h) => manifest.items[h]?.element).filter((e): e is Element => !!e),
+  });
+  const best = ranked[0];
+  const mine = ranked.find((r) => r.hash === artDef?.hash);
+  const fitText = (r: ArtifactFit) => (r.matches.length ? `It fits your ${r.matches.join(', ')}.` : '');
+  const ownedArtifacts = new Set(inv.items.filter((i) => i.bucket === ARTIFACT_BUCKET).map((i) => i.hash));
+  const artTile = (r: ArtifactFit): TileLite => ({ hash: r.hash, name: r.name, icon: r.icon, label: `Artifact · works best with ${[...r.elements, ...r.weapons].join(', ')}${ownedArtifacts.size && !ownedArtifacts.has(r.hash) ? ' · not in your inventory' : ''}` });
+  if (!artDef) {
+    findings.push({ level: 'improve', title: 'No artifact equipped', detail: `Artifacts add perks on top of your build. ${best?.score ? `${best.name} suits this setup best. ${fitText(best)}` : 'Pick the one whose "Works best with" list matches your subclass and weapons.'}`, tiles: best?.score ? [artTile(best)] : undefined });
+  } else {
+    if (best && mine && best.hash !== mine.hash && best.score >= mine.score + 2) {
+      findings.push({ level: 'improve', title: `${best.name} fits this setup better than ${artDef.name}`, detail: `${fitText(best)} ${mine.matches.length ? `${artDef.name} only fits your ${mine.matches.join(', ')}.` : `${artDef.name} doesn't match your subclass or weapons.`} Swapping artifacts means picking its perks again.`, tiles: [artTile(best)] });
+    }
+    if (art!.emptySlots > 0) {
+      findings.push({ level: 'info', title: `${art!.emptySlots} artifact perk slot${art!.emptySlots > 1 ? 's are' : ' is'} empty`, detail: `Open ${artDef.name} and fill ${art!.emptySlots > 1 ? 'them' : 'it'}. Fill the first tier (2 perks) to open the second (3 perks), and the second to open the third (2 perks). A later slot can also take a perk from an earlier tier.` });
+    }
   }
 
   if (!findings.some((f) => f.level !== 'info')) {
@@ -418,6 +439,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     weapons,
     armor,
     artifact,
+    artifactInfo: { equipped: artDef ? summary(artDef) : undefined, slots: artDef ? artDef.tiers.reduce((n, t) => n + t.slots, 0) : 0, ranked },
     stats,
     synergy,
     findings,

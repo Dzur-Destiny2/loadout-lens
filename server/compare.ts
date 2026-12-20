@@ -70,7 +70,7 @@ export interface Comparison {
   slotMods: { slot: string; mods: { name: string; icon: string; count: number }[] }[];
   creatorStatMods: string[];
   subclass: { name: string; owned: boolean; rows: SubclassRow[] };
-  artifact: { perks: { name: string; icon: string }[]; yourLevel: number };
+  artifact: { artifact?: { name: string; icon: string }; perks: { name: string; icon: string }[]; yourLevel: number };
   cosmetics: { name: string; typeName: string; owned: boolean; howToGet?: HowToGet }[];
   checklist: ChecklistStep[];
   guide: Guide;
@@ -344,7 +344,7 @@ export function compare(build: Build, inv: Inventory, manifest: Manifest, target
 
   // --- Artifact
   if (build.artifactPerks.length) {
-    checklist.push({ group: 'Artifact', status: 'change', text: `Set artifact perks: ${build.artifactPerks.map((p) => p.name).join(', ')}.` });
+    checklist.push({ group: 'Artifact', status: 'change', text: `${build.artifact ? `Equip the ${build.artifact.name} artifact, then pick` : 'Set artifact perks'}: ${build.artifactPerks.map((p) => p.name).join(', ')}.` });
   }
 
   // --- Cosmetics (optional)
@@ -377,7 +377,7 @@ export function compare(build: Build, inv: Inventory, manifest: Manifest, target
     slotMods,
     creatorStatMods,
     subclass: { name: sub?.name ?? '', owned: !!yourSub, rows: subRows },
-    artifact: { perks: build.artifactPerks, yourLevel: inv.artifactLevel },
+    artifact: { artifact: build.artifact, perks: build.artifactPerks, yourLevel: inv.artifactLevel },
     cosmetics,
     checklist,
   };

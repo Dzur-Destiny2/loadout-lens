@@ -1,7 +1,7 @@
 import { bungieGet } from './bungie.js';
 import { current } from './session.js';
 import { getAccount, type Account } from './destiny.js';
-import { getManifest, BUCKET, MASTERWORK_LEVEL, STAT, STAT_KEYS, UPGRADE_CATEGORY, type Manifest, type StatKey } from './manifest.js';
+import { getManifest, ARTIFACT_BUCKET, BUCKET, MASTERWORK_LEVEL, STAT, STAT_KEYS, UPGRADE_CATEGORY, type Manifest, type StatKey } from './manifest.js';
 
 export type Stats = Record<StatKey, number>;
 export const zeroStats = (): Stats => ({ weapons: 0, health: 0, class: 0, grenade: 0, super: 0, melee: 0 });
@@ -66,8 +66,12 @@ export interface Inventory {
   armor: ArmorPiece[];
   subclasses: Record<string, SubclassState[]>; // by characterId
   artifactLevel: number;
-  /** Artifact perks switched on, per character. */
-  artifacts: Record<string, { perks: number[]; pointsUsed: number }>;
+  /**
+   * The equipped artifact per character: which one, its perks, and how many perk slots are open.
+   * Read from the artifact item's sockets. The old seasonalArtifact progression Bungie still sends
+   * lists perks the game no longer shows, so it is not used.
+   */
+  artifacts: Record<string, { hash: number; perks: number[]; emptySlots: number }>;
   /** Plugs in every socket of each equipped item (weapon perks, armor mods), by instance id. */
   equippedPlugs: Record<string, number[]>;
   /** Bungie's own stat numbers (with mods and tuning) for equipped armor, by instance id. */
@@ -114,14 +118,6 @@ export async function getInventory(force = false): Promise<{ inv: Inventory; man
   const equippedPlugs: Inventory['equippedPlugs'] = {};
   const equippedStats: Inventory['equippedStats'] = {};
   const artifacts: Inventory['artifacts'] = {};
-  for (const [charId, prog] of Object.entries<any>(p.characterProgressions?.data ?? {})) {
-    const a = prog.seasonalArtifact;
-    if (!a) continue;
-    artifacts[charId] = {
-      perks: (a.tiers ?? []).flatMap((t: any) => t.items ?? []).filter((i: any) => i.isActive).map((i: any) => i.itemHash),
-      pointsUsed: a.pointsUsed ?? 0,
-    };
-  }
   const armor: ArmorPiece[] = [];
   const subclasses: Record<string, SubclassState[]> = {};
   const emptyPlugs: Record<string, number> = {};
@@ -146,7 +142,7 @@ export async function getInventory(force = false): Promise<{ inv: Inventory; man
     };
     items.push(owned);
 
-    const socketList: { plugHash?: number }[] = item.itemInstanceId ? (sockets[item.itemInstanceId]?.sockets ?? []) : [];
+    const socketList: { plugHash?: number; isEnabled?: boolean }[] = item.itemInstanceId ? (sockets[item.itemInstanceId]?.sockets ?? []) : [];
     if (equipped && item.itemInstanceId) {
       equippedPlugs[item.itemInstanceId] = socketList.map((s) => s.plugHash ?? 0);
       const live = p.itemComponents?.stats?.data?.[item.itemInstanceId]?.stats;
@@ -154,6 +150,19 @@ export async function getInventory(force = false): Promise<{ inv: Inventory; man
         const st = zeroStats();
         for (const k of STAT_KEYS) st[k] = live[STAT[k]]?.value ?? 0;
         equippedStats[item.itemInstanceId] = st;
+      }
+    }
+
+    if (equipped && def.bucket === ARTIFACT_BUCKET) {
+      const a = manifest.artifacts?.find((x) => x.hash === item.itemHash);
+      if (a) {
+        const slots = socketList.slice(0, a.tiers.reduce((n, t) => n + t.slots, 0));
+        const isPerk = (h?: number) => !!h && manifest.items[h]?.plugCategory === 'artifact_perks' && !manifest.items[h].name.startsWith('Empty');
+        artifacts[location] = {
+          hash: a.hash,
+          perks: slots.filter((x) => isPerk(x.plugHash)).map((x) => x.plugHash!),
+          emptySlots: slots.filter((x) => !isPerk(x.plugHash) && x.isEnabled !== false).length,
+        };
       }
     }
 

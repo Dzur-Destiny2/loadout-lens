@@ -13,7 +13,7 @@ import { BungieError } from './bungie.js';
 const DIR = path.join(DATA_DIR, '.manifest');
 const SLIM_FILE = path.join(DIR, 'slim.json');
 /** Bump when the slim format changes, so old copies are rebuilt. */
-const SLIM_FORMAT = 8;
+const SLIM_FORMAT = 9;
 
 export type Element = 'kinetic' | 'arc' | 'solar' | 'void' | 'stasis' | 'strand';
 export const ELEMENTS: Element[] = ['kinetic', 'arc', 'solar', 'void', 'stasis', 'strand'];
@@ -108,6 +108,25 @@ export interface Manifest {
   costs?: Record<number, { hash: number; count: number }[]>;
   /** Bungie's own name, icon and description for the six armor stats. */
   statInfo?: Record<StatKey, { name: string; description: string; icon: string }>;
+  /** The artifacts you can equip (one per past season), each with its own perks. */
+  artifacts?: ArtifactDef[];
+}
+
+/** Bucket the equipped artifact sits in. */
+export const ARTIFACT_BUCKET = 1506418338;
+
+export interface ArtifactDef {
+  hash: number;
+  name: string;
+  icon: string;
+  /** From its "Works best with" text. Kinetic is written [Kill] in game text. */
+  elements: Element[];
+  weapons: string[];
+  /**
+   * Perk tiers, in order. Each tier has some slots; a slot can take that tier's perks or any
+   * earlier tier's. perks lists only the perks new to that tier.
+   */
+  tiers: { slots: number; perks: number[] }[];
 }
 
 export const BUCKET = {
@@ -204,7 +223,8 @@ async function buildSlim(version: string, paths: Record<string, string>): Promis
         : undefined,
       description: d.displayProperties?.description || undefined,
       effect: effectOf(d),
-      element: d.itemType === 3 ? DAMAGE_TYPE[d.defaultDamageType] : undefined,
+      // Subclasses: their element (none for Prismatic, which Bungie marks Kinetic).
+      element: d.itemType === 3 ? DAMAGE_TYPE[d.defaultDamageType] : d.itemType === 16 && d.talentGrid?.hudDamageType !== 1 ? DAMAGE_TYPE[d.talentGrid?.hudDamageType] : undefined,
       noStack: (d.tooltipNotifications ?? []).some((t: any) => /provides no benefit/i.test(t.displayString ?? '')) || undefined,
       screenshot: (d.itemType === 2 || d.itemType === 3) && d.screenshot ? `https://www.bungie.net${d.screenshot}` : undefined,
       source:
@@ -298,7 +318,7 @@ async function buildSlim(version: string, paths: Record<string, string>): Promis
   }
   for (const d of Object.values(items)) if (d.plugCategory?.match(ABILITY)?.[1] === 'prism') d.element = homeElement.get(d.name);
 
-  const manifest: Manifest = { format: SLIM_FORMAT, version, items, sets, buckets, statInfo, upgradeNext, costs };
+  const manifest: Manifest = { format: SLIM_FORMAT, version, items, sets, buckets, statInfo, upgradeNext, costs, artifacts: artifactsOf(rawItems, rawPlugSets, items) };
   await mkdir(DIR, { recursive: true });
   await writeFile(SLIM_FILE, JSON.stringify(manifest));
   console.log('  Item database ready.');
@@ -326,4 +346,45 @@ export async function getManifest(): Promise<Manifest> {
   }
   if (!info) throw new BungieError("Could not reach Bungie to download the item database.");
   return (cached = await buildSlim(info.Response.version, info.Response.jsonWorldComponentContentPaths.en));
+}
+
+/** Artifacts: equippable items whose sockets take artifact perks, grouped into tiers by socket type. */
+function artifactsOf(rawItems: Record<string, any>, rawPlugSets: Record<string, any>, items: Record<number, ItemDef>): ArtifactDef[] {
+  const ELEMENT_WORD: Record<string, Element> = { kill: 'kinetic', kinetic: 'kinetic', arc: 'arc', solar: 'solar', void: 'void', stasis: 'stasis', strand: 'strand' };
+  const bracketed = (text: string, label: string): string[] => {
+    const line = text.split(/\r?\n/).find((l) => l.trim().toLowerCase().startsWith(label.toLowerCase() + ':')) ?? '';
+    return [...line.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1].trim());
+  };
+  const artifacts: ArtifactDef[] = [];
+  for (const d of Object.values<any>(rawItems)) {
+    if (d.itemType !== 0 || d.inventory?.bucketTypeHash !== ARTIFACT_BUCKET || !d.sockets) continue;
+    const tiers: ArtifactDef['tiers'] = [];
+    const seen = new Set<number>();
+    let lastType: number | undefined;
+    for (const e of d.sockets.socketEntries ?? []) {
+      const set = e.reusablePlugSetHash || e.randomizedPlugSetHash;
+      const pool: number[] = (set ? (rawPlugSets[set]?.reusablePlugItems ?? []) : (e.reusablePlugItems ?? []))
+        .map((p: any) => p.plugItemHash)
+        .filter((h: number) => items[h]?.plugCategory === 'artifact_perks' && !items[h].name.startsWith('Empty'));
+      if (!pool.length) continue;
+      if (e.socketTypeHash === lastType) {
+        tiers[tiers.length - 1].slots++;
+        continue;
+      }
+      lastType = e.socketTypeHash;
+      tiers.push({ slots: 1, perks: pool.filter((h) => !seen.has(h)) });
+      pool.forEach((h) => seen.add(h));
+    }
+    if (!tiers.length) continue;
+    const text: string = d.displayProperties?.description ?? '';
+    artifacts.push({
+      hash: d.hash,
+      name: d.displayProperties?.name ?? '',
+      icon: d.displayProperties?.icon ? 'https://www.bungie.net' + d.displayProperties.icon : '',
+      elements: [...new Set(bracketed(text, 'Elements').map((w) => ELEMENT_WORD[w.toLowerCase()]).filter((x): x is Element => !!x))],
+      weapons: bracketed(text, 'Weapons'),
+      tiers,
+    });
+  }
+  return artifacts.sort((a, b) => a.name.localeCompare(b.name));
 }

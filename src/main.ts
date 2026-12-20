@@ -25,6 +25,7 @@ interface Synergy {
   damage: { id: 'empower' | 'debuff' | 'surge'; label: string; help: string; parts: string[] }[];
 }
 interface TileLite { hash: number; name: string; icon: string; effect?: string; label?: string; energy?: number; link?: string; insight?: string[] }
+interface ArtifactFit { hash: number; name: string; icon: string; elements: string[]; weapons: string[]; score: number; matches: string[] }
 interface Checkup {
   character: { id: string; className: string; light: number };
   characters: { id: string; className: string; light: number }[];
@@ -32,6 +33,7 @@ interface Checkup {
   weapons: { slot: string; name: string; icon: string; typeName: string; perks: TileLite[]; champion?: string }[];
   armor: { slot: string; name: string; icon: string; tier: number; upgradeLevel: number; energyUsed: number; energyCapacity: number; mods: TileLite[] }[];
   artifact: TileLite[];
+  artifactInfo: { equipped?: { name: string; icon: string; elements: string[]; weapons: string[] }; slots: number; ranked: ArtifactFit[] };
   stats: Record<StatKey, number>;
   synergy: Synergy;
   findings: { level: 'fix' | 'improve' | 'info'; title: string; detail: string; tiles?: TileLite[] }[];
@@ -48,6 +50,7 @@ interface Guide {
   armorByResult: GuideArmor[][];
   upgradeTotalByResult: Cost[][];
   artifact: Tile[];
+  artifactInfo: { pick?: ArtifactFit; fromCreator: boolean; owned: boolean; ranked: ArtifactFit[] };
   artifactLevel: number;
   statInfo?: Record<StatKey, { name: string; description: string; icon: string }>;
 }
@@ -63,7 +66,7 @@ interface Comparison {
   slotMods: { slot: string; mods: { name: string; icon: string; count: number }[] }[];
   creatorStatMods: string[];
   subclass: { name: string; owned: boolean; rows: { kind: string; want: string; icon: string; current: string; status: Status }[] };
-  artifact: { perks: { name: string; icon: string }[]; yourLevel: number };
+  artifact: { artifact?: { name: string; icon: string }; perks: { name: string; icon: string }[]; yourLevel: number };
   cosmetics: { name: string; typeName: string; owned: boolean; howToGet?: HowToGet }[];
   checklist: { group: string; text: string; status: Status }[];
 }
@@ -434,7 +437,7 @@ function renderMods(c: Comparison) {
 
 function renderArtifact(c: Comparison) {
   if (!c.artifact.perks.length) return null;
-  return section(`Artifact perks (your artifact level: ${c.artifact.yourLevel})`,
+  return section(c.artifact.artifact ? `Artifact: ${c.artifact.artifact.name}` : 'Artifact perks',
     h('div', { className: 'perk-grid' }, ...c.artifact.perks.map((p) => h('div', { className: 'item' }, icon(p.icon), p.name))),
   );
 }
@@ -629,7 +632,7 @@ function renderCheckup(out: HTMLElement, c: Checkup): void {
           ),
           a.mods.length ? h('div', { className: 'tiles' }, ...a.mods.map(liteTile)) : h('p', { className: 'small muted' }, 'No mods.'),
         ))),
-      c.artifact.length ? h('div', {}, h('h3', {}, 'Artifact perks'), h('div', { className: 'tiles' }, ...c.artifact.map(liteTile))) : null,
+      checkupArtifact(c),
       h('h3', {}, 'Stats'),
       statBars(c.stats, { order: [], target: { weapons: 0, health: 0, class: 0, grenade: 0, super: 0, melee: 0 } }),
     ),
@@ -668,6 +671,35 @@ function insightEl(lines: string[]) {
 }
 
 /** One mod / ability / perk: picture, exact in-game name, what it does. */
+const ARTIFACT_TIERS = 'Perks come in 3 tiers. Fill the 2 tier-1 slots (◆) to open 3 tier-2 slots (◆◆), then fill those to open 2 tier-3 slots (◆◆◆). Tier 3 holds the strongest finishers. A later slot can also take a perk from an earlier tier.';
+
+function artifactCard(a: { name: string; icon: string; elements: string[]; weapons: string[] }) {
+  return h('div', { className: 'armor-piece' },
+    h('img', { className: 'piece-icon', src: a.icon, alt: '', loading: 'lazy' }),
+    h('div', {},
+      h('div', { className: 'tile-label' }, 'Artifact'),
+      h('div', { className: 'piece-name' }, a.name),
+      h('div', { className: 'small muted' }, `Works best with ${[...a.elements, ...a.weapons].join(', ')}`),
+    ),
+  );
+}
+
+function checkupArtifact(c: Checkup) {
+  const a = c.artifactInfo;
+  const fits = a.ranked.filter((r) => r.score > 0).slice(0, 3);
+  return h('div', {},
+    h('h3', {}, 'Artifact'),
+    a.equipped ? artifactCard(a.equipped) : h('p', { className: 'small muted' }, 'No artifact equipped.'),
+    c.artifact.length ? h('div', { className: 'tiles' }, ...c.artifact.map(liteTile)) : a.equipped ? h('p', { className: 'small muted' }, 'No perks picked yet.') : null,
+    fits.length ? h('details', { className: 'small' },
+      h('summary', {}, 'Best artifacts for this setup'),
+      h('p', { className: 'small muted' }, "Every past season's artifact can be equipped. Each works best with certain elements and weapons. These fit what you have on now."),
+      h('ol', {}, ...fits.map((r) => h('li', {}, h('strong', {}, r.name), `: fits your ${r.matches.join(', ')}`))),
+      h('p', { className: 'small muted' }, ARTIFACT_TIERS),
+    ) : null,
+  );
+}
+
 function tileEl(t: Tile) {
   const pic = t.icon ? h('img', { className: 'tile-icon', src: t.icon, alt: '', loading: 'lazy' }) : h('div', { className: 'tile-icon blank' }, '?');
   return h('div', { className: `tile ${t.done ? 'is-done' : ''}` },
@@ -859,9 +891,15 @@ function renderGuide(c: Comparison) {
       armorBox,
     ),
 
-    g.artifact.length ? stepEl(++step, 'Artifact perks', 'Character screen → Artifact (the Seasonal Artifact in your inventory) → pick these perks',
-      h('p', { className: 'small' }, `Your artifact level is ${g.artifactLevel}, which unlocks up to ${g.artifactLevel} perks. Loadout Lens cannot set these for you; pick them by hand.`),
-      h('div', { className: 'tiles' }, ...g.artifact.map(tileEl)),
+    g.artifactInfo.pick ? stepEl(++step, 'Artifact', 'Character screen → Artifact slot → pick the artifact, then its perks',
+      artifactCard(g.artifactInfo.pick),
+      h('p', { className: 'small' }, g.artifactInfo.fromCreator
+        ? `The creator uses ${g.artifactInfo.pick.name}.`
+        : `This build doesn't name an artifact. ${g.artifactInfo.pick.name} fits it best${g.artifactInfo.pick.matches.length ? `: it works with your ${g.artifactInfo.pick.matches.join(', ')}` : ''}.`,
+        g.artifactInfo.owned ? '' : " It isn't in your inventory, so look for it in your collections."),
+      h('p', { className: 'small' }, ARTIFACT_TIERS),
+      g.artifact.length ? h('div', { className: 'tiles' }, ...g.artifact.map(tileEl)) : null,
+      h('p', { className: 'small muted' }, "Loadout Lens can't set these for you; pick them by hand. Artifact perks are switched off in Competitive and Trials of Osiris."),
     ) : null,
 
     stepEl(++step, 'Check your stats', 'Character screen → your stats are shown next to your character',
