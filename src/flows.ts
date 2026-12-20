@@ -352,3 +352,157 @@ export const fireteamClip = (): Clip => flowClip({
     { txt: () => 'When you\'re done, pick Cancel Listing. Listings stay open until you cancel them.', acts: [{ to: 'lobby.cancel', key: 'A', label: 'Cancel Listing', st: { sel: 'lobby.cancel' } }], hold: 3200 },
   ],
 });
+
+// ---------- Character screen, cosmetics half (D-pad down)
+
+const COS: Screen = {
+  title: 'CHARACTER', sub: 'Cosmetics', bar: 'Gear Stats · Dismiss',
+  boxes: [
+    { id: 'me', k: 'guard', x: 40, y: 12, w: 20, h: 62 },
+    tile('ghost', 27, 12, 6, '', 'Ghost'), tile('spar', 27, 26, 6, '', 'Sparrow'), tile('ship', 27, 40, 6, '', 'Ship'),
+    tile('emote', 67, 12, 6, '☺', 'Emotes'), tile('fin', 67, 26, 6, '', 'Finisher'),
+    { id: 'look', k: 'row', x: 64, y: 44, w: 24, h: 9, t: 'Appearance Customization', s: 'Apply to all armor' },
+    tip('tipe', 34, 18, 26, 16, 'Emote Collection · Details', 'Pick which emotes go on your wheel.'),
+  ],
+};
+
+// ---------- Find what I unpacked from an engram
+
+export const engramClip = (): Clip => flowClip({
+  title: 'How to find what you got from an engram',
+  note: 'New weapons and armor show in their slot on the Character screen. Cosmetics, like ornaments, go to your inventory. The screen parts are simplified.',
+  screens: {
+    world: WORLD_SCR,
+    char: { ...CHAR, boxes: [...charBoxes(), ...[0, 1, 2].map((i) => tile(`n${i}`, 6 + i * 6.6, 35, 5.6)), tip('tipn', 34, 30, 24, 16, 'New · Equip · Details', 'New items have a mark until you look at them.')] },
+    inv: {
+      title: 'INVENTORY',
+      boxes: [
+        { id: 'tabs', k: 'tab', x: 30, y: 4, w: 40, h: 5, t: 'CLAN · COLLECTIONS · JOURNEY · CHARACTER · INVENTORY' },
+        { id: 'la', k: 'label', x: 6, y: 16, w: 20, h: 4, t: 'Consumables' }, ...grid('c', 6, 21, 7, 2, 4),
+        { id: 'mods', k: 'row', x: 6, y: 42, w: 22, h: 7, t: 'Modifications', s: 'Ornaments and other cosmetics' },
+        { id: 'lb', k: 'label', x: 62, y: 16, w: 20, h: 4, t: 'Engrams' }, ...grid('e', 62, 21, 5, 2, 4),
+        { id: 'lw', k: 'label', x: 62, y: 46, w: 20, h: 4, t: 'Wrapped Items' }, ...grid('w', 62, 51, 5, 1, 4),
+      ],
+    },
+    mods: {
+      title: 'MODIFICATIONS',
+      boxes: [
+        ...grid('m', 8, 20, 9, 2, 4.6).map((b) => (b.id === 'm2' ? { ...b, done: '✓' } : b)),
+        tip('tipm', 40, 46, 30, 16, 'Ornament · Details · Unlock', 'Hold A to unlock it. Then apply it from the item\'s details.'),
+      ],
+    },
+    dir: {
+      title: 'DIRECTOR',
+      boxes: [
+        { id: 'pass', k: 'tab', x: 40, y: 4, w: 34, h: 5, t: 'STORE · REWARDS PASS · QUESTS · MAP' },
+        { id: 'focus', k: 'btn', x: 18, y: 30, w: 26, h: 16, t: 'FOCUSED DECODING', s: 'Choose what it turns into' },
+        { id: 'rand', k: 'btn', x: 56, y: 30, w: 26, h: 16, t: 'BRIGHT ENGRAM', s: 'Random' },
+      ],
+    },
+  },
+  steps: [
+    openChar,
+    { txt: () => 'Weapons and armor you unpack land in their slot. Move to the slot to see them next to it, marked as new.', acts: [{ to: 'char.w2', key: 'stick', label: 'Energy slot', st: { sel: 'char.w2' } }, { to: 'char.n1', label: 'New', st: { sel: 'char.n1', tip: 'char.tipn' } }] },
+    { txt: (k) => `For everything else, press ${k.right[1]} to move to the Inventory tab.`, acts: [{ key: 'right', label: 'Inventory', st: { screen: 'inv', tip: '', sel: null } }] },
+    { txt: () => 'Engrams you haven\'t opened yet sit at the top right. Wrapped Items are below them.', acts: [{ to: 'inv.e0', key: 'stick', label: 'Engrams', st: { sel: 'inv.e0' } }], hold: 2200 },
+    { txt: (k) => `Ornaments and other cosmetics go to Modifications. Press ${k.A[1]} to open it.`, acts: [{ to: 'inv.mods', key: 'A', label: 'Modifications', st: { sel: 'inv.mods', screen: 'mods' } }] },
+    { txt: (k) => `Hold ${k.A[1]} on an ornament to unlock it.`, acts: [{ to: 'mods.m2', key: 'stick', label: 'Unlock', st: { sel: 'mods.m2', tip: 'mods.tipm' } }, { key: 'A', label: 'Unlock (hold)', st: { mark: 'mods.m2', tip: '' } }] },
+    { txt: () => 'Bright Engrams open in the Rewards Pass tab of the Director. Focused decoding lets you choose, which is usually better if you still need exotics.', acts: [{ label: 'Rewards Pass', st: { screen: 'dir', sel: null } }, { to: 'dir.focus', label: 'Focused decoding', st: { sel: 'dir.focus' } }], hold: 3600 },
+    backOut(),
+  ],
+});
+
+// ---------- Change my shaders
+
+export const shaderClip = (): Clip => flowClip({
+  title: 'How to change your shaders',
+  note: 'Shaders change colors only. Preview before you apply. The screen parts are simplified.',
+  screens: {
+    world: WORLD_SCR,
+    char: CHAR,
+    item: {
+      title: 'CHEST ARMOR', sub: 'Armor cosmetics',
+      boxes: [
+        tile('shader', 8, 22, 5.6, '◐', 'Shader'), tile('orn', 15, 22, 5.6, '', 'Ornament'),
+        ...grid('s', 8, 44, 10, 1, 4.6).map((b) => ({ ...b, done: '✓' })),
+        tip('tips', 46, 58, 30, 14, 'Shader · Preview · Apply', 'Y shows it on your gear first. A applies it.'),
+      ],
+    },
+    cos: COS,
+    look: {
+      title: 'APPEARANCE CUSTOMIZATION', sub: 'Apply to all armor',
+      boxes: [
+        { id: 'set', k: 'tile', x: 8, y: 24, w: 6, h: 9.6, t: '◐', s: 'Shader', done: '✓' },
+        ...grid('s', 8, 44, 10, 1, 4.6),
+        { id: 'apply', k: 'btn', x: 64, y: 70, w: 22, h: 7, t: 'APPLY' },
+        tip('tipl', 46, 24, 32, 14, 'Configure', 'Press Y to set one look for every armor piece.'),
+      ],
+    },
+  },
+  steps: [
+    openChar,
+    { txt: (k) => `One piece: move to it and press ${k.Y[1]} for its details.`, acts: [{ to: 'char.a3', key: 'Y', label: 'Details', st: { sel: 'char.a3', screen: 'item' } }] },
+    { txt: (k) => `Press ${k.down[1]} to reach the armor cosmetics, then pick the shader slot.`, acts: [{ key: 'down', label: 'Armor Cosmetics' }, { to: 'item.shader', key: 'A', label: 'Shader', st: { sel: 'item.shader' } }] },
+    { txt: (k) => `Hover a shader and press ${k.Y[1]} to preview it, then ${k.A[1]} to apply. Weapons work the same way, from the weapon's details.`, acts: [{ to: 'item.s5', key: 'Y', label: 'Preview', st: { sel: 'item.s5', tip: 'item.tips' } }, { key: 'A', label: 'Apply', st: { mark: 'item.s5', tip: '' } }] },
+    { txt: (k) => `All your armor at once: press ${k.B[1]} back to the Character screen, then ${k.down[1]} to the cosmetics.`, acts: [{ key: 'B', label: 'Back', st: { screen: 'char', sel: null, mark: '' } }, { key: 'down', label: 'Cosmetics', st: { screen: 'cos' } }] },
+    { txt: (k) => `Select Appearance Customization and press ${k.Y[1]} to configure it.`, acts: [{ to: 'cos.look', key: 'stick', label: 'Appearance Customization', st: { sel: 'cos.look' } }, { to: 'look.set', key: 'Y', label: 'Configure', st: { sel: 'look.set', screen: 'look', tip: 'look.tipl' } }] },
+    { txt: (k) => `Pick a shader, preview it with ${k.Y[1]}, then Apply. It goes on every armor piece.`, acts: [{ to: 'look.s3', key: 'A', label: 'Shader', st: { sel: 'look.s3', tip: '', mark: 'look.set' } }, { to: 'look.apply', key: 'A', label: 'Apply', st: { sel: 'look.apply' } }] },
+    backOut(),
+  ],
+});
+
+// ---------- Change my emotes
+
+const wheel = (pre: string): Box[] => [['u', 50, 22], ['r', 60, 38], ['d', 50, 54], ['l', 40, 38]].map(([d, x, y]): Box => ({ id: `${pre}${d}`, k: 'slot', x: (x as number) + 14, y: y as number, w: 6, h: 9.6, t: '', done: '☺' }));
+
+export const emoteClip = (): Clip => flowClip({
+  title: 'How to change your emotes',
+  note: 'Your emote wheel has four directions. Use one in game by pressing that way on the D-pad. The screen parts are simplified.',
+  screens: {
+    world: WORLD_SCR,
+    char: CHAR,
+    cos: COS,
+    em: {
+      title: 'EMOTES', bar: 'Select · Preview · Favorite',
+      boxes: [
+        ...grid('e', 6, 20, 6, 3, 4.6),
+        ...wheel('w'),
+        tip('tipp', 30, 64, 32, 14, 'Preview Emote', 'Y plays it on your character. Press again to restart.'),
+        tip('tipa', 30, 64, 32, 14, 'Assign Direction', 'Pick a direction on the D-pad for this emote.'),
+      ],
+    },
+  },
+  steps: [
+    openChar,
+    { txt: (k) => `Press ${k.down[1]} to reach the cosmetics.`, acts: [{ key: 'down', label: 'Cosmetics', st: { screen: 'cos' } }] },
+    { txt: (k) => `Move to Emotes and press ${k.Y[1]} for details.`, acts: [{ to: 'cos.emote', key: 'stick', label: 'Emotes', st: { sel: 'cos.emote', tip: 'cos.tipe' } }, { key: 'Y', label: 'Details', st: { screen: 'em', tip: '', sel: null } }] },
+    { txt: (k) => `Hover an emote and press ${k.Y[1]} to preview it.`, acts: [{ to: 'em.e7', key: 'Y', label: 'Preview Emote', st: { sel: 'em.e7', tip: 'em.tipp' } }], hold: 2200 },
+    { txt: (k) => `Press ${k.A[1]} to select it, then press a direction on the D-pad to put it there. Here, ${k.right[1]}.`, acts: [{ key: 'A', label: 'Select', st: { tip: 'em.tipa' } }, { to: 'em.wr', key: 'right', label: 'Assign Direction', st: { sel: 'em.wr', mark: 'em.wr', tip: '' } }] },
+    backOut(),
+  ],
+});
+
+// ---------- Change which stats show on my banner
+
+export const bannerClip = (): Clip => flowClip({
+  title: 'How to change the stats on your banner',
+  note: 'Other players see these when they inspect you. The screen parts are simplified.',
+  screens: {
+    world: WORLD_SCR,
+    char: { ...CHAR, boxes: [{ id: 'emb', k: 'row', x: 6, y: 16, w: 18, h: 9, t: 'Emblem', s: 'Banner stats' }, ...charBoxes(), tip('tipb', 6, 28, 22, 14, 'Emblem · Details', 'Your emblem holds the stats on your banner.')] },
+    stats: {
+      title: 'EMBLEM', sub: 'Choose what to track',
+      boxes: [
+        ...['Account', 'Seasons', 'Crucible', 'Gambit', 'Strikes', 'Raids', 'Destination', 'Trials of Osiris'].map((t, i): Box => ({ id: `c${i}`, k: 'row', x: 6, y: 14 + i * 8.4, w: 18, h: 7, t })),
+        ...['Weekly Final Blows', 'Arc Final Blows', 'Solar Final Blows', 'Void Final Blows', 'Precision Final Blows', 'Activities Completed'].map((t, i): Box => ({ id: `m${i}`, k: 'row', x: 28 + (i % 2) * 24, y: 14 + Math.floor(i / 2) * 9, w: 22, h: 7.5, t, done: '✓' })),
+      ],
+    },
+  },
+  steps: [
+    openChar,
+    { txt: (k) => `Move to your emblem at the top left and press ${k.Y[1]} for details.`, acts: [{ to: 'char.emb', key: 'stick', label: 'Emblem', st: { sel: 'char.emb', tip: 'char.tipb' } }, { key: 'Y', label: 'Details', st: { screen: 'stats', tip: '', sel: null } }] },
+    { txt: () => 'Pick a category on the left: Account, Crucible, Raids and more.', acts: [{ to: 'stats.c0', key: 'stick', label: 'Account', st: { sel: 'stats.c0' } }] },
+    { txt: (k) => `Hover a stat and press ${k.A[1]} to equip it. It now shows on your banner.`, acts: [{ to: 'stats.m0', key: 'stick', label: 'Weekly Final Blows', st: { sel: 'stats.m0' } }, { key: 'A', label: 'Equip', st: { mark: 'stats.m0' } }] },
+    backOut(),
+  ],
+});

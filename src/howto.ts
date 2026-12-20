@@ -5,7 +5,7 @@
  * Planned clips are listed as "coming soon" so testers can say which they want first.
  */
 import { saveLoadoutClip, socketClip, tradeClip, type Clip, type ClipMod } from './clips.js';
-import { artifactClip, attunementClip, fireteamClip, subclassClip, tuningClip, vaultFromCharacter, vaultInOrbit } from './flows.js';
+import { artifactClip, attunementClip, bannerClip, emoteClip, engramClip, fireteamClip, shaderClip, subclassClip, tuningClip, vaultFromCharacter, vaultInOrbit } from './flows.js';
 
 export interface Samples {
   armor: ClipMod;
@@ -68,8 +68,8 @@ export const HOWTOS: HowTo[] = [
   { title: 'Open my vault from the Character screen', blurb: 'Store gear fast in vault mode, or open the full vault and filter it.', make: () => vaultFromCharacter() },
   { title: 'Open my vault in Orbit', blurb: 'Reach your vault from Orbit, between activities, and clear out what you never use.', make: () => vaultInOrbit() },
   { title: 'Change my attunement', blurb: 'Raise the drop chance of one item from an activity.', make: () => attunementClip() },
-  { title: 'Find what I unpacked from an engram', blurb: 'Where new gear lands after you open it, and how to find it in your inventory.' },
-  { title: 'Change my shaders', blurb: 'Recolor your armor and weapons.' },
-  { title: 'Change my emotes', blurb: 'Pick which emotes are on your quick-select wheel.' },
-  { title: 'Change which stats show on my banner', blurb: 'Choose what other players see on your banner.' },
+  { title: 'Find what I unpacked from an engram', blurb: 'Where new gear lands after you open it, and how to find it in your inventory.', make: () => engramClip() },
+  { title: 'Change my shaders', blurb: 'Recolor your armor and weapons.', make: () => shaderClip() },
+  { title: 'Change my emotes', blurb: 'Pick which emotes are on your quick-select wheel.', make: () => emoteClip() },
+  { title: 'Change which stats show on my banner', blurb: 'Choose what other players see on your banner.', make: () => bannerClip() },
 ];
