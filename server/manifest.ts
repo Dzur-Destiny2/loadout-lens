@@ -13,7 +13,7 @@ import { BungieError } from './bungie.js';
 const DIR = path.join(DATA_DIR, '.manifest');
 const SLIM_FILE = path.join(DIR, 'slim.json');
 /** Bump when the slim format changes, so old copies are rebuilt. */
-const SLIM_FORMAT = 6;
+const SLIM_FORMAT = 7;
 
 export type Element = 'kinetic' | 'arc' | 'solar' | 'void' | 'stasis' | 'strand';
 export const ELEMENTS: Element[] = ['kinetic', 'arc', 'solar', 'void', 'stasis', 'strand'];
@@ -77,7 +77,18 @@ export interface ItemDef {
   screenshot?: string;
   /** Weapons: default damage type. Grenades: their element (Prismatic grenades take the element of their home subclass). */
   element?: Element;
+  /**
+   * Weapons: the Champion this weapon stuns on its own. Since mid-2026 every weapon's intrinsic
+   * perk (its frame, or an exotic's own perk) carries a hidden Bungie perk named like
+   * "[Shield-Piercing] Barrier"; a few exotics set it on the weapon itself instead.
+   */
+  breaker?: Champion;
 }
+
+export type Champion = 'Barrier' | 'Overload' | 'Unstoppable';
+/** Bungie's breaker names, as used in its perk names ("[Disruption] Overload") and DestinyBreakerType. */
+const CHAMPION_BY_TAG: Record<string, Champion> = { 'Shield-Piercing': 'Barrier', Disruption: 'Overload', Stagger: 'Unstoppable' };
+const CHAMPION_BY_TYPE: Record<number, Champion> = { 1: 'Barrier', 2: 'Overload', 3: 'Unstoppable' };
 
 export interface SetDef {
   name: string;
@@ -213,6 +224,26 @@ async function buildSlim(version: string, paths: Record<string, string>): Promis
         return h && (cat === 'intrinsics' || (d.itemType === 3 && cat === 'frames')) && items[h]?.effect;
       });
     if (hashes.length) items[d.hash].intrinsics = hashes;
+  }
+
+  // Champion stuns are built into weapons: on the weapon itself, or as a hidden perk on its
+  // intrinsic plug, named after Bungie's breaker type ("[Stagger] Unstoppable",
+  // "Disruption Weapon [Shield-Piercing]"). Only the bracketed tag counts.
+  const championOfPlug = (h: number): Champion | undefined => {
+    for (const p of rawItems[h]?.perks ?? []) {
+      const tag = /\[(Shield-Piercing|Disruption|Stagger)\]/.exec(rawPerks[p.perkHash]?.displayProperties?.name ?? '')?.[1];
+      if (tag) return CHAMPION_BY_TAG[tag];
+    }
+  };
+  for (const d of Object.values<any>(rawItems)) {
+    if (d.itemType !== 3) continue;
+    let champ: Champion | undefined = CHAMPION_BY_TYPE[d.breakerType];
+    for (const e of d.sockets?.socketEntries ?? []) {
+      if (champ) break;
+      const cat = rawItems[e.singleInitialItemHash]?.plug?.plugCategoryIdentifier;
+      if (cat === 'intrinsics' || cat === 'frames') champ = championOfPlug(e.singleInitialItemHash);
+    }
+    if (champ) items[d.hash].breaker = champ;
   }
 
   const sets: Record<number, SetDef> = {};
