@@ -1,5 +1,6 @@
 import { env } from './env.js';
-import { BUCKET, STAT_KEYS, type Manifest, type StatKey } from './manifest.js';
+import { artifactDef, artifactForPerks } from './artifacts.js';
+import { ARTIFACT_BUCKET, BUCKET, STAT_KEYS, type Manifest, type StatKey } from './manifest.js';
 
 export const CLASS_NAMES = ['Titan', 'Hunter', 'Warlock'];
 
@@ -73,6 +74,11 @@ export interface Build {
   subclass?: { hash: number; name: string; plugs: BuildPlug[] };
   cosmetics: { hash: number; name: string; typeName: string }[];
   mods: BuildMod[];
+  /**
+   * The artifact the build uses and its perks. Old builds name only perks, so the artifact is the one
+   * holding most of them; perks no artifact holds any more (old seasons' champion perks) are dropped.
+   */
+  artifact?: { hash: number; name: string; icon: string };
   artifactPerks: { hash: number; name: string; icon: string }[];
   /** Stat direction implied by the creator's stat and tuning mods: positive = wanted, negative = dumped. */
   modStatLean: Record<StatKey, number>;
@@ -104,6 +110,8 @@ export async function fetchBuild(link: string, manifest: Manifest): Promise<Buil
   const armor: BuildItem[] = [];
   const cosmetics: Build['cosmetics'] = [];
   let subclass: Build['subclass'];
+  let artifactHash: number | undefined;
+  const artifactPlugs: number[] = [];
 
   for (const e of [...(l.equipped ?? []), ...(l.unequipped ?? [])]) {
     const def = manifest.items[e.hash];
@@ -112,7 +120,10 @@ export async function fetchBuild(link: string, manifest: Manifest): Promise<Buil
     const item = { hash: e.hash, name: def.name, icon: def.icon, isExotic: def.tier === 'Exotic', setHash: def.setHash };
     if (slot && WEAPON_SLOTS.includes(slot)) weapons.push({ slot, ...item });
     else if (slot && ARMOR_SLOTS.includes(slot)) armor.push({ slot, ...item });
-    else if (def.itemType === 16) {
+    else if (def.bucket === ARTIFACT_BUCKET) {
+      artifactHash = e.hash;
+      artifactPlugs.push(...Object.values<number>(e.socketOverrides ?? {}));
+    } else if (def.itemType === 16) {
       const plugs: BuildPlug[] = Object.entries<number>(e.socketOverrides ?? {}).map(([idx, h]) => {
         const p = manifest.items[h];
         return { socketIndex: Number(idx), hash: h, name: p?.name ?? `Unknown (${h})`, icon: p?.icon ?? '', kind: p?.typeName ?? '' };
@@ -130,11 +141,11 @@ export async function fetchBuild(link: string, manifest: Manifest): Promise<Buil
     return { hash: h, name: p?.name ?? `Unknown (${h})`, icon: p?.icon ?? '', slot, stats: p?.stats, energyCost: p?.energyCost };
   });
 
-  const artifactPerks = (l.parameters?.artifactUnlocks?.unlockedItemHashes ?? []).map((h: number) => ({
-    hash: h,
-    name: manifest.items[h]?.name ?? `Unknown (${h})`,
-    icon: manifest.items[h]?.icon ?? '',
-  }));
+  const saved: number[] = [...new Set([...artifactPlugs, ...(l.parameters?.artifactUnlocks?.unlockedItemHashes ?? [])])];
+  const named = artifactDef(manifest, artifactHash);
+  const found = named ? { artifact: named, perks: saved.filter((h) => named.tiers.some((t) => t.perks.includes(h))) } : artifactForPerks(manifest, saved);
+  const artifact = found.artifact ? { hash: found.artifact.hash, name: found.artifact.name, icon: found.artifact.icon } : undefined;
+  const artifactPerks = found.perks.map((h) => ({ hash: h, name: manifest.items[h]?.name ?? `Unknown (${h})`, icon: manifest.items[h]?.icon ?? '' }));
 
   return {
     shareId,
@@ -147,6 +158,7 @@ export async function fetchBuild(link: string, manifest: Manifest): Promise<Buil
     subclass,
     cosmetics,
     mods,
+    artifact,
     artifactPerks,
     modStatLean,
   };
