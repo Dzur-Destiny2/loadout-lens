@@ -1,5 +1,5 @@
 import { playClip, socketClip, tradeClip, type ClipMod } from './clips.js';
-import { HOWTOS, type Samples } from './howto.js';
+import { GROUP_LINKS, HOWTOS, type Samples } from './howto.js';
 
 // ---------- Types (mirror server/compare.ts) ----------
 type StatKey = 'weapons' | 'health' | 'class' | 'grenade' | 'super' | 'melee';
@@ -1093,7 +1093,15 @@ function openHowTo() {
   const suggest = document.querySelector<HTMLAnchorElement>('#suggest');
   const foot = h('p', { className: 'howto-foot' }, 'These clips use sample gear. In a build guide, the same clips use your own armor. ',
     suggest && !suggest.hidden ? h('a', { href: suggest.href, target: '_blank', rel: 'noopener' }, 'Tell us what was unclear, or which clip to make next.') : '');
-  dlg.append(h('div', { className: 'cl-head' }, h('h3', {}, 'How do I…?'), close), list, foot);
+  const groups = h('div', { className: 'howto-groups' },
+    h('h4', {}, 'Find people to play with'),
+    h('p', { className: 'howto-foot' }, 'Public communities, not run by Loadout Lens. Links open in a new tab.'),
+    h('ul', { className: 'howto-list' }, ...GROUP_LINKS.map((g) => h('li', {},
+      h('div', {}, h('b', {}, g.name), h('p', {}, g.blurb)),
+      h('a', { className: 'howto-link', href: g.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗'),
+    ))),
+  );
+  dlg.append(h('div', { className: 'cl-head' }, h('h3', {}, 'How do I…?'), close), list, foot, groups);
   dlg.addEventListener('close', () => dlg.remove());
   document.body.append(dlg);
   dlg.showModal();

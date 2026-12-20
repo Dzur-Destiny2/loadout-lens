@@ -35,6 +35,10 @@ dialog.howto { width: min(640px, calc(100vw - 24px)); }
 .howto-list p { margin: 2px 0 0; font-size: 13px; color: #9eaad0; }
 .howto-list li.soon { opacity: .6; }
 .howto-soon { font-size: 12px; color: #9eaad0; white-space: nowrap; }
+.howto-groups { border-top: 1px solid #1d2647; padding-top: 12px; }
+.howto-groups h4 { margin: 0; padding: 0 16px 4px; font-size: 15px; }
+.howto-groups .howto-list { padding-top: 8px; }
+.howto-link { white-space: nowrap; color: #5ad1ff; font-weight: 600; }
 .howto-foot { margin: 0; padding: 0 16px 16px; font-size: 13px; color: #9eaad0; }
 #user { display: flex; gap: 14px; align-items: center; color: var(--muted); font-size: 14px; }
 
