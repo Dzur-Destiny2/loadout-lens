@@ -1,5 +1,5 @@
 import { ELEMENT_LABEL, STAT_KEYS, STAT_LABEL, type Element, type StatKey } from './manifest.js';
-import { interactionFor } from './interactions.js';
+import { interactionFor, superExoticFor } from './interactions.js';
 
 /**
  * Reads Bungie's own perk text and works out what each part of a setup needs and what it
@@ -47,6 +47,8 @@ export interface Context {
   grenadeStems?: string[];
   /** Element of the equipped Super (Prismatic ones by their home subclass). */
   superElement?: Element;
+  /** Names of other things equipped that are not parts, such as an exotic class item's Spirit perks. For pairings. */
+  equipped?: string[];
   /** Whose gear this is, for wording: the player's own, or a creator's build. */
   whose?: 'mine' | 'build';
 }
@@ -54,7 +56,7 @@ export interface Context {
 /** Part of a part's text that does nothing with this setup. */
 export interface Inactive {
   part: string;
-  what: 'grenade' | 'weapon';
+  what: 'grenade' | 'weapon' | 'super';
   /** What it works with, e.g. ["Void", "Arc"] or ["Magnetic", "Fusion"]. */
   wants: string[];
   reason: string;
@@ -100,6 +102,8 @@ export interface Synergy {
   damage: DamageGroup[];
   /** What a Super does only while it is active (from the confirmed interactions list). */
   superActive: { part: string; text: string }[];
+  /** Exotics that pair well with a part (confirmed list), and which of them are equipped. */
+  pairs: { part: string; with: string[]; have: string[] }[];
 }
 
 interface Keyword {
@@ -274,14 +278,16 @@ function stripTargets(sentence: string): string {
   return sentence.replace(TARGETS, (m) => ' '.repeat(m.length));
 }
 
-type Gate = (clause: string) => { what: 'grenade' | 'weapon'; wants: string[] } | null;
+type Gate = (clause: string) => { what: 'grenade' | 'weapon' | 'super'; wants: string[] } | null;
 
-export function read(text: string, gate?: Gate): { uses: string[]; makes: string[]; stats: StatKey[]; off: { what: 'grenade' | 'weapon'; wants: string[] }[]; activeMakes: number } {
+export function read(text: string, gate?: Gate): { uses: string[]; makes: string[]; stats: StatKey[]; off: { what: 'grenade' | 'weapon' | 'super'; wants: string[] }[]; activeMakes: number; live: number } {
   const t = clean(text);
   const uses = new Set<string>();
   const makes = new Set<string>();
-  const off: { what: 'grenade' | 'weapon'; wants: string[] }[] = [];
+  const off: { what: 'grenade' | 'weapon' | 'super'; wants: string[] }[] = [];
   let activeMakes = 0;
+  /** Sentences (or halves) that are not switched off. */
+  let live = 0;
   for (const raw of t.split(/(?<=[.!?])\s+|\n+/)) {
     const sentence = stripTargets(raw);
     // "Your Void grenades weaken targets, and your Arc grenades jolt targets": judge each half alone.
@@ -293,6 +299,7 @@ export function read(text: string, gate?: Gate): { uses: string[]; makes: string
         off.push(g);
         continue;
       }
+      if (clause.trim()) live++;
       const r = readSentence(clause.trim());
       r.uses.forEach((k) => uses.add(k));
       r.makes.forEach((k) => makes.add(k));
@@ -309,12 +316,13 @@ export function read(text: string, gate?: Gate): { uses: string[]; makes: string
     uses.add('armorCharge');
   }
   const stats = STAT_KEYS.filter((k) => new RegExp(`\\b(?:increases? with|scaled? (?:by|with)|scales with|enhanced benefit of|based on) (?:the |your )?${k === 'weapons' ? 'weapons?' : k} stat\\b`).test(t));
-  return { uses: [...uses], makes: [...makes], stats, off, activeMakes };
+  return { uses: [...uses], makes: [...makes], stats, off, activeMakes, live };
 }
 
 const EL = '(?:kinetic|arc|solar|void|stasis|strand)';
 const EL_LIST = new RegExp(`\\b(${EL}(?:(?:,\\s*|,?\\s+(?:and|or)\\s+)${EL})*)\\s+(grenade|weapon)s?\\b`, 'g');
 const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+const SUPER_NEEDS = new RegExp(`\\b(?:while|with) (?:you have )?an? (${EL}(?:\\s+or\\s+${EL})*) super (?:is )?equipped\\b`);
 
 /** Named grenades right before "grenade(s)": "arc flux, magnetic, and fusion grenades" -> flux, magnetic, fusion. */
 function namedGrenades(clause: string, stems: Set<string>): string[] {
@@ -338,8 +346,15 @@ function makeGate(ctx: Context, kind: string): Gate | undefined {
   const checkGrenade = !!ctx.grenade?.element && kind !== 'Grenade' && kind !== 'Super';
   // A Super's text describes what happens while it is active, not a choice the build made.
   const checkWeapon = ctx.weapons && kind !== 'Exotic weapon' && kind !== 'Weapon perk' && kind !== 'Super';
-  if (!checkGrenade && !checkWeapon) return undefined;
+  // "While you have a Solar Super equipped" (Khepri's Horn, Hoarfrost-Z, ...): needs that Super.
+  const checkSuper = !!ctx.superElement && kind !== 'Super';
+  if (!checkGrenade && !checkWeapon && !checkSuper) return undefined;
   return (clause) => {
+    if (checkSuper) {
+      const m = SUPER_NEEDS.exec(clause);
+      const wants: string[] = m ? m[1].match(new RegExp(EL, 'g')) ?? [] : [];
+      if (wants.length && !wants.includes(ctx.superElement!)) return { what: 'super', wants: wants.map(cap) };
+    }
     const want = { grenade: new Set<string>(), weapon: new Set<string>() };
     EL_LIST.lastIndex = 0;
     for (const m of clause.matchAll(EL_LIST)) for (const e of m[1].match(new RegExp(EL, 'g')) ?? []) want[m[2] as 'grenade' | 'weapon'].add(e);
@@ -396,16 +411,22 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
       const what = r.off[0].what;
       const wants = [...new Set(r.off.filter((o) => o.what === what).flatMap((o) => o.wants))];
       const named = what === 'grenade' && !wants.some((w) => (ELEMENT_LABEL as Record<string, string>)[w.toLowerCase()]);
-      const have = what === 'grenade'
+      const have = what === 'super'
+        ? `${ctx.whose === 'build' ? 'the build\'s Super is' : 'yours is'} ${ELEMENT_LABEL[ctx.superElement!]}`
+        : what === 'grenade'
         ? `${ctx.whose === 'build' ? 'the build uses' : 'yours is'} ${ctx.grenade!.name}${ctx.grenade!.element ? ` (${ELEMENT_LABEL[ctx.grenade!.element]})` : ''}${ctx.grenade!.transcendence ? `, or ${ctx.grenade!.transcendence.name} (${ctx.grenade!.transcendence.elements.map((e) => ELEMENT_LABEL[e]).join(' and ')}) while Transcendent` : ''}`
         : `none of ${ctx.whose === 'build' ? 'the build\'s' : 'your'} weapons are ${listOr(wants)}`;
-      const dead = r.activeMakes === 0;
+      // A Super gate: only say "Works only with" when every sentence needs that Super (Vesper of Radius's
+      // shockwaves work with any Super; only their blind needs an Arc one).
+      const dead = what === 'super' ? r.live === 0 : r.activeMakes === 0;
       inactive.push({
         part: p.key,
         what,
         wants,
         dead,
-        reason: `${dead ? 'Works' : 'Part of it works'} only with ${named ? `${listOr(wants)} Grenades` : `${listOr(wants)} ${what}s`}, and ${have}.`,
+        reason: what === 'super'
+          ? `${dead ? 'Works' : 'Part of it works'} only with ${/^[AEIOU]/.test(listOr(wants)) ? 'an' : 'a'} ${listOr(wants)} Super equipped, and ${have}.`
+          : `${dead ? 'Works' : 'Part of it works'} only with ${named ? `${listOr(wants)} Grenades` : `${listOr(wants)} ${what}s`}, and ${have}.`,
       });
     }
     // A Super's text describes the special grenade and melee it gives you while it lasts,
@@ -421,6 +442,14 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
       const all = Object.values(BUFF_BY_SUPER);
       r.makes = r.makes.filter((k) => !all.includes(k) || k === keep);
     }
+    // "A secondary effect based on your Super's element" with one line per element (The Bombardiers,
+    // Chromatic Fire): only the line for your Super's element counts (Jason, 2026.12.20).
+    const perElement = byElementLines(text);
+    if (ctx.superElement && perElement.size && SUPER_ELEMENT.test(text)) {
+      const keep = perElement.get(ctx.superElement) ?? [];
+      const drop = new Set([...perElement.values()].flat().filter((k) => !keep.includes(k)));
+      r.makes = r.makes.filter((k) => !drop.has(k));
+    }
     // A confirmed interaction wins over what the text reader found.
     const known = interactionFor(p.name);
     if (known) {
@@ -428,8 +457,10 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
       r.makes = [...known.makes];
       if (known.superOnly) superActive.push({ part: p.key, text: known.superOnly });
     }
+    const changesSuper = p.kind === 'Exotic armor' ? superExoticFor(p.name) : undefined;
+    if (changesSuper) superActive.push({ part: p.key, text: changesSuper.superOnly });
     for (const s of r.stats) statLinks.set(s, [...(statLinks.get(s) ?? []), p.key]);
-    const fromSuper = r.makes.length > 0 && (p.kind === 'Super' || (r.uses.length > 0 && r.uses.every((u) => u === 'super')));
+    const fromSuper = r.makes.length > 0 && (p.kind === 'Super' || !!changesSuper || (r.uses.length > 0 && r.uses.every((u) => u === 'super')));
     return { ...p, uses: r.uses, makes: r.makes, ...(fromSuper ? { fromSuper } : {}) };
   });
 
@@ -474,7 +505,24 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
         : / Weapon Surge$/.test(p.name))
       .map((p) => p.key),
   }));
-  return { parts, keywords, loops: findLoops(parts), missing, stats: [...statLinks].map(([stat, ps]) => ({ stat, parts: ps })), labels, inactive, damage, superActive };
+  // Pairings: the item part of "Item: Perk" names, plus things like an exotic class item's Spirit perks.
+  const haveNames = new Set([...parts.flatMap((p) => [p.name, p.name.split(':')[0].trim()]), ...(ctx.equipped ?? [])]);
+  const pairs = parts.flatMap((p) => {
+    const w = interactionFor(p.name)?.pairsWith;
+    return w?.length ? [{ part: p.key, with: w, have: w.filter((n) => haveNames.has(n)) }] : [];
+  });
+  return { parts, keywords, loops: findLoops(parts), missing, stats: [...statLinks].map(([stat, ps]) => ({ stat, parts: ps })), labels, inactive, damage, superActive, pairs };
+}
+
+const SUPER_ELEMENT = /super's element|element of your equipped super/i;
+/** "• [Arc] Blinds targets." lines: what each element's line makes. */
+function byElementLines(text: string): Map<Element, string[]> {
+  const out = new Map<Element, string[]>();
+  for (const m of text.matchAll(/•\s*\[(arc|solar|void|stasis|strand)\]\s*([^\n•]+)/gi)) {
+    const made = keywordsIn(m[2].toLowerCase()).filter((k) => !KW.get(k)?.ability && k !== 'weapons');
+    if (made.length) out.set(m[1].toLowerCase() as Element, made);
+  }
+  return out;
 }
 
 /** Cycles of 2-4 steps through the producer/consumer graph: the build's engine. */

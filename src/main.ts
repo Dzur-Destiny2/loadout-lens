@@ -23,9 +23,10 @@ interface Synergy {
   missing: { id: string; label: string; users: string[] }[];
   stats: { stat: StatKey; parts: string[] }[];
   labels: Record<string, { label: string; help: string }>;
-  inactive: { part: string; what: 'grenade' | 'weapon'; wants: string[]; reason: string; dead: boolean }[];
+  inactive: { part: string; what: 'grenade' | 'weapon' | 'super'; wants: string[]; reason: string; dead: boolean }[];
   damage: { id: 'empower' | 'debuff' | 'surge'; label: string; help: string; parts: string[] }[];
   superActive?: { part: string; text: string }[];
+  pairs?: { part: string; with: string[]; have: string[] }[];
 }
 interface TileLite { hash: number; name: string; icon: string; effect?: string; label?: string; energy?: number; link?: string; insight?: string[] }
 interface ArtifactFit { hash: number; name: string; icon: string; elements: string[]; weapons: string[]; score: number; matches: string[] }
@@ -530,7 +531,7 @@ function renderSynergy(s: Synergy, title: string, intro: string) {
   );
   const offs = s.inactive.length
     ? h('div', { className: 'element-warn' },
-        h('h3', {}, '⚠ Does not fit the grenade or weapons'),
+        h('h3', {}, '⚠ Does not fit the grenade, weapons or Super'),
         ...s.inactive.map((i) => h('div', { className: 'feed-row' }, partChip(part(i.part)), h('span', { className: 'small' }, i.reason))))
     : null;
 
@@ -546,6 +547,16 @@ function renderSynergy(s: Synergy, title: string, intro: string) {
       ? h('div', {}, h('h3', {}, 'While your Super is active'),
           h('p', { className: 'small muted' }, 'These only last while your Super is up, so they are not part of the loops above.'),
           ...s.superActive.map((x) => h('div', { className: 'feed-row' }, partChip(part(x.part)), h('span', { className: 'small' }, x.text))))
+      : null,
+    s.pairs?.length
+      ? h('div', {}, h('h3', {}, 'Exotics that pair with it'),
+          ...s.pairs.map((x) => {
+            const name = (n: string) => (/^Spirit of /.test(n) ? `an exotic class item with ${n}` : n);
+            const list = x.with.map(name);
+            const or = list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`;
+            return h('div', { className: 'feed-row' }, partChip(part(x.part)),
+              h('span', { className: 'small' }, `Pairs with ${or}.${x.have.length ? ` This setup has ${x.have.map(name).join(' and ')}.` : ''}`));
+          }))
       : null,
     damage,
     s.stats.length

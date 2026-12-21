@@ -86,4 +86,49 @@ assert.ok(sup.parts.find((p) => p.key === 'p1')!.makes.includes('orb') && sup.pa
 assert.ok(sup.parts.find((p) => p.key === 'p2')!.makes.includes('firesprite') && sup.parts.find((p) => p.key === 'p2')!.fromSuper, 'Ember of Combustion: from your Super');
 assert.ok(!sup.parts.find((p) => p.key === 'p3')!.fromSuper, 'Facet of Dawn is not from your Super');
 
-console.log(`interactions: ${INTERACTIONS.length} confirmed rows checked`);
+// ---- Exotic rules (Jason, 2026.12.20) ----
+const EXO: Record<string, string> = {
+  "Khepri's Horn: Solar Rampart": 'Solar final blows recharge your Barricade. While you have a Solar Super equipped, casting your Barricade unleashes waves of Solar energy that damage and scorch targets. Combatants damaged and Guardians defeated by these waves are enveloped in a Sunspot.',
+  'Mask of Bakris: Light Shift': 'While you have a Stasis or Arc Super equipped, your Dodge becomes a longer range, faster moving shift that partially cloaks you during use. After shifting, your Stasis and Arc weapons gain a stacking damage bonus for a short time. Final blows with this bonus active refund class ability energy.',
+  'Loreley Splendor Helm: Cauterizing Flame': 'While you have a Solar Super equipped, casting your Barricade or becoming critically wounded with full class ability energy creates a Sunspot at your location.',
+  'Vesper of Radius: Planetary Torrent': 'Rifts periodically release Arc shockwaves. Final blows with these shockwaves create an Arc explosion. While an Arc Super is equipped, the shockwaves and subsequent explosions blind nearby targets. Rift energy recharges faster when you are surrounded by targets.',
+  'The Bombardiers: Parting Gift': "Dodging leaves behind an explosive that detonates after a short delay, damaging targets around it and creating a secondary effect based on your Super's element:\n• [Arc] Blinds targets.\n• [Solar] Scorches targets.\n• [Void] Suppresses targets.\n• [Stasis] Slows targets.\n• [Strand] Severs targets.",
+  'Chromatic Fire: Crystalline Transistor': 'Final blows from Kinetic weapons create an explosion in the element of your equipped Super that deals damage and applies a matching elemental effect:\n• [Arc] Blinds targets.\n• [Solar] Scorches targets.\n• [Void] Weakens targets.\n• [Stasis] Slows targets.\n• [Strand] Severs targets.\nElemental final blows temporarily increase the explosion\'s size. Precision final blows always maximum the explosion\'s size.',
+  'Eternal Warrior: Resolute': '[Arc]Arc final blows grant an escalating damage bonus with Arc weapons. While using Fist of Havoc, activating your Super grants an overshield; final blows extend its duration. When it ends, gain a damage bonus to your Arc weapons.',
+  'Phoenix Protocol: Battle-Hearth': 'Kills and assists you make while standing in your Well of Radiance return Super energy.',
+  "Felwinter's Helm: Warlord's End": 'Powered melee hits weaken targets. Powered melee final blows create a burst of energy that dramatically weakens nearby targets. Finishers and final blows against more powerful targets increase the radius of the burst and the length of the weakening effect.',
+};
+const exo = (name: string, i: number): Part => ({ key: `x${i}`, hash: 100 + i, name, icon: '', kind: 'Exotic armor', text: EXO[name], count: 1 });
+
+// 2. "While you have a [element] Super equipped": warn when the Super doesn't match, not when it does.
+const horn = (el: 'solar' | 'void') => analyze([exo("Khepri's Horn: Solar Rampart", 1)], { superElement: el });
+assert.equal(horn('void').inactive[0]?.what, 'super', "Khepri's Horn warns with a Void Super");
+assert.match(horn('void').inactive[0].reason, /Solar Super equipped, and yours is Void/);
+assert.ok(!horn('void').parts[0].makes.includes('scorch'), "Khepri's Horn makes no Scorch without a Solar Super");
+assert.ok(!horn('solar').inactive.length && horn('solar').parts[0].makes.includes('scorch'), "Khepri's Horn scorches with a Solar Super");
+assert.ok(!analyze([exo('Mask of Bakris: Light Shift', 1)], { superElement: 'arc' }).inactive.length, 'Mask of Bakris: Arc counts ("Stasis or Arc")');
+assert.match(analyze([exo('Mask of Bakris: Light Shift', 1)], { superElement: 'solar' }).inactive[0].reason, /Stasis or Arc Super/);
+assert.ok(analyze([exo('Loreley Splendor Helm: Cauterizing Flame', 1)], { superElement: 'arc' }).inactive[0].dead, 'Loreley Splendor Helm does nothing without a Solar Super');
+assert.ok(!analyze([exo('Vesper of Radius: Planetary Torrent', 1)], { superElement: 'solar' }).inactive[0].dead, 'Vesper of Radius still works without an Arc Super; only the blind needs one');
+assert.ok(!analyze([exo("Khepri's Horn: Solar Rampart", 1)]).inactive.length, 'no warning when the Super is not known');
+
+// 3. The Bombardiers and Chromatic Fire: only the effect matching your Super's element.
+assert.deepEqual(analyze([exo('The Bombardiers: Parting Gift', 1)], { superElement: 'void' }).parts[0].makes, ['suppress'], 'Bombardiers + Void Super: Suppress only');
+assert.deepEqual(analyze([exo('Chromatic Fire: Crystalline Transistor', 1)], { superElement: 'void' }).parts[0].makes, ['weaken'], 'Chromatic Fire + Void Super: Weaken only');
+assert.deepEqual(analyze([exo('Chromatic Fire: Crystalline Transistor', 1)], { superElement: 'strand' }).parts[0].makes, ['sever'], 'Chromatic Fire + Strand Super: Sever only');
+
+// 1. Exotics that change your Super: in "While your Super is active"; what they leave behind is not guaranteed.
+const { SUPER_EXOTICS } = await import('./interactions.js');
+const ew = analyze([exo('Eternal Warrior: Resolute', 1)]);
+assert.equal(ew.superActive[0]?.part, 'x1', 'Eternal Warrior is in While your Super is active');
+assert.ok(ew.parts[0].makes.includes('overshield') && ew.parts[0].fromSuper, 'Eternal Warrior Overshield: from your Super, not guaranteed');
+assert.equal(analyze([exo('Phoenix Protocol: Battle-Hearth', 1)]).superActive.length, 1, 'Phoenix Protocol is in While your Super is active');
+assert.equal(SUPER_EXOTICS.length, 6);
+
+// 4. Slide lock pairs with Felwinter's Helm, Winter's Guile and the Synthoceps class item.
+const lone = analyze([part('Lightning Surge', 1)]);
+assert.deepEqual(lone.pairs[0]?.have, [], 'Lightning Surge alone: pairings listed, none equipped');
+assert.deepEqual(analyze([part('Lightning Surge', 1), exo("Felwinter's Helm: Warlord's End", 2)]).pairs[0].have, ["Felwinter's Helm"]);
+assert.deepEqual(analyze([part('Lightning Surge', 1)], { equipped: ['Spirit of Synthoceps'] }).pairs[0].have, ['Spirit of Synthoceps']);
+
+console.log(`interactions: ${INTERACTIONS.length} confirmed rows and the exotic rules checked`);

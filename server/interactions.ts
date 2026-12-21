@@ -21,6 +21,8 @@ export interface Interaction {
    * and shown in its own "While your Super is active" section.
    */
   superOnly?: string;
+  /** Exotics that pair well with it, by in-game name ("Spirit of ..." for an exotic class item perk). */
+  pairsWith?: string[];
   /** Who confirmed it and when. */
   source: string;
 }
@@ -77,6 +79,7 @@ export const INTERACTIONS: Interaction[] = [
     // gives Bolt Charge. Warlock, Arc or Prismatic.
     makes: ['jolt', 'amplified', 'boltCharge'],
     uses: ['melee'],
+    pairsWith: ["Felwinter's Helm", "Winter's Guile", 'Spirit of Synthoceps'],
     source: 'Jason, 2026.12.20',
   },
   {
@@ -97,7 +100,28 @@ export const INTERACTIONS: Interaction[] = [
   },
 ];
 
+/**
+ * Exotic armor that changes your Super (Jason, 2026.12.20). What it does during the Super goes in
+ * "While your Super is active", in our own words from Bungie's text. Anything it leaves behind for
+ * the rest of the build (Super energy, an Overshield) is marked "from your Super, not guaranteed".
+ * What the reader finds in the rest of its text still counts as usual.
+ */
+export const SUPER_EXOTICS: { name: string; superOnly: string; source: string }[] = [
+  { name: 'Raiden Flux', superOnly: 'Quick hits with Arc Staff make it stronger, make it last longer and jolt targets.', source: 'Jason, 2026.12.20' },
+  { name: 'Blight Ranger', superOnly: 'Guarding with Arc Staff costs no extra Super energy. Ending Arc Staff early makes a blinding burst and boosts your Arc weapon damage for a short time.', source: 'Jason, 2026.12.20' },
+  { name: 'Eternal Warrior', superOnly: 'Casting Fist of Havoc gives you an Overshield, and kills make it last longer. When the Super ends, your Arc weapons do more damage for a while.', source: 'Jason, 2026.12.20' },
+  { name: 'Phoenix Protocol', superOnly: 'Kills and assists while standing in your Well of Radiance give you Super energy back.', source: 'Jason, 2026.12.20' },
+  { name: 'Celestial Nighthawk', superOnly: 'Golden Gun fires one big shot. Targets it kills explode and give you Super energy back.', source: 'Jason, 2026.12.20' },
+  { name: 'Orpheus Rig', superOnly: 'Moebius Quiver gets one more shot.', source: 'Jason, 2026.12.20' },
+];
+
 const byName = new Map(INTERACTIONS.map((i) => [i.name, i]));
+const superByName = new Map(SUPER_EXOTICS.map((i) => [i.name, i]));
+
+/** The Super-changing exotic for a part named "Item: Perk", if it is one. */
+export function superExoticFor(partName: string) {
+  return superByName.get(partName.split(':')[0].trim());
+}
 
 /** The confirmed row for a part. Exotic parts are named "Item: Perk", so they match on the item. */
 export function interactionFor(partName: string): Interaction | undefined {
