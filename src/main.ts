@@ -1,4 +1,5 @@
-import { playClip, saveLoadoutClip, socketClip, tradeClip, type ClipMod } from './clips.js';
+import { playClip, type ClipMod } from './clips.js';
+import { saveLoadoutClip, socketClip, tradeClip } from './gearclips.js';
 import { GROUP_LINKS, HOWTOS, type Samples } from './howto.js';
 
 // ---------- Types (mirror server/compare.ts) ----------

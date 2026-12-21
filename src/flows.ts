@@ -4,7 +4,7 @@
  * the order of screens). Drawn in our own style. Item icons come from Bungie's item database through
  * /api/howto and are linked from bungie.net; without them the clips draw plain shapes.
  */
-import { esc, WORLD, type Clip, type Step } from './clips.js';
+import { esc, WORLD, type Clip, type Q, type St, type Step } from './clips.js';
 
 /** Mirrors server/howto.ts. */
 export interface Look {
@@ -16,30 +16,32 @@ export interface Look {
   artifacts: { name: string; icon: string }[];
   artifact?: { name: string; icon: string; slots: number[]; perks: { name: string; icon: string }[][] };
 }
-const NONE: Look = { icons: {}, armor: [], weapons: [], shaders: [], emotes: [], artifacts: [] };
+export const NONE: Look = { icons: {}, armor: [], weapons: [], shaders: [], emotes: [], artifacts: [] };
 
-type Kind = 'tile' | 'slot' | 'row' | 'btn' | 'tab' | 'tip' | 'label' | 'banner' | 'guard' | 'wide' | 'diamond' | 'dot' | 'art' | 'deco';
+export type Kind = 'tile' | 'slot' | 'row' | 'btn' | 'tab' | 'tip' | 'label' | 'banner' | 'guard' | 'wide' | 'diamond' | 'dot' | 'art' | 'deco' | 'pane' | 'meter';
 /**
  * x, y, w, h in % of the 16:10 scene (a square tile is h = w × 1.6).
  * img: icon shown always; fill: icon shown once the box is marked; done: text that replaces the
  * label once marked (a check badge on tiles); pop: hidden until named in st.show.
+ * html: extra markup we build ourselves (escaped), for parts a clip's paint() updates; c: extra class.
  */
-interface Box { id: string; k: Kind; x: number; y: number; w: number; h: number; t?: string; s?: string; img?: string; fill?: string; done?: string; pop?: boolean }
+export interface Box { id: string; k: Kind; x: number; y: number; w: number; h: number; t?: string; s?: string; img?: string; fill?: string; done?: string; pop?: boolean; html?: string; c?: string }
 type Bg = 'char' | 'orbit' | 'world' | 'map' | 'grey' | 'teal' | 'purple' | 'arc' | 'dark';
-interface Screen { title?: string; sub?: string; icon?: string; bar?: string; bg?: Bg; nav?: 'CHARACTER' | 'INVENTORY'; boxes: Box[] }
-interface FlowDef { title: string; note: string; screens: Record<string, Screen>; steps: Step[] }
+export interface Screen { title?: string; sub?: string; icon?: string; bar?: string; bg?: Bg; nav?: 'CHARACTER' | 'INVENTORY'; boxes: Box[] }
+/** base: extra state a clip keeps; paint: updates the parts that change with it; extra: markup over every screen. */
+export interface FlowDef { title: string; note: string; credit?: Clip['credit']; screens: Record<string, Screen>; steps: Step[]; base?: St; paint?: (q: Q, st: St) => void; extra?: string }
 
 const GUARD = '<svg viewBox="0 0 200 260"><path d="M100 18c-26 0-44 22-44 50 0 14 5 26 13 34-30 10-50 36-56 76l-5 82h184l-5-82c-6-40-26-66-56-76 8-8 13-20 13-34 0-28-18-50-44-50z"/><circle cx="90" cy="70" r="3.5"/><circle cx="110" cy="70" r="3.5"/></svg>';
 const SHIP = '<svg class="fl-ship" viewBox="0 0 200 80"><path d="M10 44 60 30l40-14h30l30 10 30 6-30 8-30 12h-40L60 48Z"/><circle cx="132" cy="38" r="6"/></svg>';
-const img = (src?: string) => (src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '');
+export const img = (src?: string) => (src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '');
 const NAV_TABS = ['CLAN', 'COLLECTIONS', 'JOURNEY', 'CHARACTER', 'INVENTORY'];
 
 function boxHtml(scr: string, b: Box): string {
   const inner = b.k === 'guard' ? GUARD
-    : `${img(b.img)}${b.fill ? `<span class="fl-fill">${img(b.fill)}</span>` : ''}${b.t ? `<b>${esc(b.t)}</b>` : ''}${b.s ? `<small>${esc(b.s)}</small>` : ''}${b.done ? `<em>${esc(b.done)}</em>` : ''}`;
+    : `${img(b.img)}${b.fill ? `<span class="fl-fill">${img(b.fill)}</span>` : ''}${b.t ? `<b>${esc(b.t)}</b>` : ''}${b.s ? `<small>${esc(b.s)}</small>` : ''}${b.done ? `<em>${esc(b.done)}</em>` : ''}${b.html ?? ''}`;
   // Tooltips size to their text, so they never spill out of a fixed box on a small screen.
   const size = b.k === 'tip' ? `width:${b.w}%` : `width:${b.w}%;height:${b.h}%`;
-  return `<div class="fl-b fl-${b.k}${b.pop ? ' pop' : ''}${b.img ? ' has-img' : ''}" data-t="${scr}.${b.id}" style="left:${b.x}%;top:${b.y}%;${size}">${inner}</div>`;
+  return `<div class="fl-b fl-${b.k}${b.pop ? ' pop' : ''}${b.img ? ' has-img' : ''}${b.c ? ` ${b.c}` : ''}" data-t="${scr}.${b.id}" style="left:${b.x}%;top:${b.y}%;${size}">${inner}</div>`;
 }
 
 function screenHtml(n: string, s: Screen): string {
@@ -62,11 +64,13 @@ export function flowClip(d: FlowDef): Clip {
   return {
     title: d.title,
     note: d.note,
-    scene: names.map((n) => screenHtml(n, d.screens[n])).join(''),
-    base: { screen: names[0], sel: null, show: '', mark: '', fx: null },
+    credit: d.credit,
+    scene: names.map((n) => screenHtml(n, d.screens[n])).join('') + (d.extra ?? ''),
+    base: { screen: names[0], sel: null, show: '', mark: '', fx: null, ...d.base },
     steps: d.steps,
     render(q, st) {
       const show = String(st.show ?? '').split(' '), marks = String(st.mark ?? '').split(' ');
+      q('.cl-scene').dataset.screen = String(st.screen);
       q('.cl-scene').querySelectorAll<HTMLElement>('.fl-scr').forEach((el) => {
         const on = el.dataset.s === st.screen;
         el.classList.toggle('on', on);
@@ -78,21 +82,22 @@ export function flowClip(d: FlowDef): Clip {
         el.classList.toggle('show', show.includes(t));
         el.classList.toggle('marked', marks.includes(t));
       });
+      d.paint?.(q, st);
     },
   };
 }
 
 // ---------- building blocks
 
-const sq = (w: number) => +(w * 1.6).toFixed(2);
-const tile = (id: string, x: number, y: number, w: number, o: Partial<Box> = {}): Box => ({ id, k: 'tile', x, y, w, h: sq(w), ...o });
+export const sq = (w: number) => +(w * 1.6).toFixed(2);
+export const tile = (id: string, x: number, y: number, w: number, o: Partial<Box> = {}): Box => ({ id, k: 'tile', x, y, w, h: sq(w), ...o });
 const grid = (pre: string, x: number, y: number, cols: number, rows: number, w: number, imgs: string[] = [], gap = 0.7, o: Partial<Box> = {}): Box[] =>
   Array.from({ length: cols * rows }, (_, i) => tile(`${pre}${i}`, +(x + (i % cols) * (w + gap)).toFixed(2), +(y + Math.floor(i / cols) * (sq(w) + gap * 1.6)).toFixed(2), w, { img: imgs[i], ...o }));
-const tip = (id: string, x: number, y: number, w: number, t: string, s: string): Box => ({ id, k: 'tip', x, y, w, h: 0, t, s, pop: true });
-const label = (id: string, x: number, y: number, w: number, t: string): Box => ({ id, k: 'label', x, y, w, h: 4, t });
+export const tip = (id: string, x: number, y: number, w: number, t: string, s: string): Box => ({ id, k: 'tip', x, y, w, h: 0, t, s, pop: true });
+export const label = (id: string, x: number, y: number, w: number, t: string): Box => ({ id, k: 'label', x, y, w, h: 4, t });
 const row = (id: string, x: number, y: number, w: number, t: string, o: Partial<Box> = {}): Box => ({ id, k: 'row', x, y, w, h: 5.6, t, ...o });
 const btn = (id: string, x: number, y: number, w: number, t: string): Box => ({ id, k: 'btn', x, y, w, h: 6, t });
-const ids = (scr: string, pre: string, n: number) => Array.from({ length: n }, (_, i) => `${scr}.${pre}${i}`).join(' ');
+export const ids = (scr: string, pre: string, n: number) => Array.from({ length: n }, (_, i) => `${scr}.${pre}${i}`).join(' ');
 
 /** The Character screen: subclass and weapons left of your Guardian, armor right. */
 function charBoxes(L: Look): Box[] {
@@ -106,7 +111,7 @@ function charBoxes(L: Look): Box[] {
     ...['Helmet', 'Arms', 'Chest', 'Legs', 'Class item'].map((s, i) => tile(`a${i + 1}`, 74, 19 + i * 11, 4.6, { img: L.armor[i], s })),
   ];
 }
-const charScreen = (L: Look, extra: Box[] = []): Screen => ({ bg: 'char', nav: 'CHARACTER', bar: 'Toggle: Vault · ✚ Vault · Gear Stats · Dismiss', boxes: [...charBoxes(L), ...extra] });
+export const charScreen = (L: Look, extra: Box[] = []): Screen => ({ bg: 'char', nav: 'CHARACTER', bar: 'Toggle: Vault · ✚ Vault · Gear Stats · Dismiss', boxes: [...charBoxes(L), ...extra] });
 
 /** The lower half of the Character screen (D-pad down): cosmetics either side of your Guardian. */
 const cosScreen = (L: Look, extra: Box[] = []): Screen => ({
@@ -139,7 +144,7 @@ function invBoxes(L: Look, list: 'cons' | 'mods'): Box[] {
   ];
 }
 
-const openChar: Step = { txt: (k) => `Press ${k.menu[1]} to open your Character screen.`, acts: [{ key: 'menu', label: 'Character screen', st: { screen: 'char' } }] };
+export const openChar: Step = { txt: (k) => `Press ${k.menu[1]} to open your Character screen.`, acts: [{ key: 'menu', label: 'Character screen', st: { screen: 'char' } }] };
 const backOut = (what = 'back out'): Step => ({ txt: (k) => `Press ${k.B[1]} to ${what}. Done.`, acts: [{ key: 'B', label: 'Back' }], hold: 3000 });
 const toInventory: Step = { txt: (k) => `Press ${k.menu[1]}, then ${k.RB[1]} to move to the Inventory tab.`, acts: [{ key: 'menu', label: 'Menu', st: { screen: 'char' } }, { key: 'RB', label: 'Inventory', st: { screen: 'inv' } }] };
 

@@ -4,7 +4,8 @@
  * signed out too. Inside the guide the same clips use the player's own armor instead.
  * Planned clips are listed as "coming soon" so testers can say which they want first.
  */
-import { saveLoadoutClip, socketClip, tradeClip, type Clip, type ClipMod } from './clips.js';
+import type { Clip, ClipMod } from './clips.js';
+import { saveLoadoutClip, socketClip, tradeClip } from './gearclips.js';
 import { artifactClip, attunementClip, bannerClip, emoteClip, engramClip, fireteamClip, shaderClip, subclassClip, tuningClip, vaultFromCharacter, vaultInOrbit, type Look } from './flows.js';
 
 export interface Samples {
@@ -46,7 +47,7 @@ export const HOWTOS: HowTo[] = [
     blurb: 'Open a piece of armor, pick an empty socket, and choose a mod. Shows how energy fills up.',
     make: (s) => socketClip({
       sample: true, slot: 'Arms', name: s.armor.name, icon: s.armor.icon, cap: CAP,
-      done: [s.grenadeMod, s.firepower], mod: s.kickstart, pendingAfter: 0,
+      done: [s.grenadeMod, s.firepower], mod: s.kickstart, pendingAfter: 0, look: s.look,
     }),
   },
   {
@@ -62,7 +63,7 @@ export const HOWTOS: HowTo[] = [
   {
     title: 'Save a loadout in game',
     blurb: 'Save your gear, subclass and artifact perks so one button puts it all back.',
-    make: () => saveLoadoutClip({ sample: true }),
+    make: (s) => saveLoadoutClip({ sample: true, look: s.look }),
   },
   { title: 'Pick an artifact and its perks', blurb: 'Choose the artifact that fits your build, then fill its 3 tiers.', make: (s) => artifactClip(s.look) },
   { title: 'Change aspects and fragments', blurb: 'Open your subclass and swap what it does.', make: (s) => subclassClip(s.look) },
