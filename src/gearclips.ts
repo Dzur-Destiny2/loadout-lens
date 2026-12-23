@@ -5,7 +5,7 @@
  * own armor, mods and energy; in the "How do I…?" list, sample gear from Bungie's data.
  */
 import { esc, type ClipMod, type Clip, type Q, type St } from './clips.js';
-import { charScreen, flowClip, ids, img, label, NONE, openChar, sq, tile, tip, type Box, type Look, type Screen } from './flows.js';
+import { charScreen, flowClip, ids, img, label, NONE, openChar, SW, SX, sq, tile, tip, type Box, type Look, type Screen } from './flows.js';
 
 /** sample: the gear is an example (the "How do I…?" list), not the player's own. look: real icons for the rest of the screen. */
 export interface SocketClipData { sample?: boolean; slot: string; name: string; icon: string; cap: number; done: ClipMod[]; mod: ClipMod; pendingAfter: number; look?: Look }
@@ -24,7 +24,6 @@ const withPiece = (L: Look, slot: string, icon: string): Look => ({ ...L, armor:
 
 /** Energy cost in the top right of a mod, as in game. later: shown only once the socket is filled. */
 const cost = (n: number | string, later = false, r = '') => `<i class="fl-cost${later ? ' fl-later' : ''}"${r ? ` data-r="${r}"` : ''}>${esc(n)}</i>`;
-const SX = (i: number) => +(3 + i * 5.1).toFixed(2);
 
 /** Energy bar: `used` solid, then `add` gold (red past the cap), with `free` of the used about to be freed. */
 function pips(cap: number, used: number, add = 0, free = 0): string {
@@ -48,7 +47,7 @@ function itemScreen(d: { slot: string; name: string; icon: string }, boxes: Box[
     title: d.name.toUpperCase(), sub: SLOT_TYPE[d.slot] ?? 'ARMOR', icon: d.icon, bg: 'purple', bar: 'Show Lore · Hide Menu · Lock · Dismiss',
     boxes: [
       { id: 'big', k: 'art', x: 58, y: 8, w: 26, h: sq(26), img: d.icon },
-      { id: 'en', k: 'meter', x: 3, y: 24, w: 40, h: 9, html: '<span class="fl-en"><b>ARMOR MODS</b><span data-r="en"></span></span><span class="fl-pips" data-r="pips"></span>' },
+      { id: 'en', k: 'meter', x: 3, y: 24, w: 43.6, h: 9, html: '<span class="fl-en"><b>ARMOR MODS</b><span data-r="en"></span></span><span class="fl-pips" data-r="pips"></span>' },
       ...boxes,
       { id: 'pow', k: 'deco', x: 60, y: 70, w: 10, h: 8, t: '550', s: 'POWER' },
       ...['Health', 'Melee', 'Grenade', 'Super', 'Class', 'Weapons'].map((t, i): Box => ({ id: `st${i}`, k: 'deco', x: 72, y: 62 + i * 4.2, w: 24, h: 4, t })),
@@ -56,12 +55,12 @@ function itemScreen(d: { slot: string; name: string; icon: string }, boxes: Box[
   };
 }
 /** A filled mod socket. */
-const modBox = (id: string, i: number, m: ClipMod, o: Partial<Box> = {}): Box => tile(id, SX(i), 35, 4.4, { img: m.icon, t: m.icon ? undefined : '◆', html: cost(m.energy), ...o });
+const modBox = (id: string, i: number, m: ClipMod, o: Partial<Box> = {}): Box => tile(id, SX(i), 35, SW, { img: m.icon, t: m.icon ? undefined : '◆', html: cost(m.energy), ...o });
 /** An empty socket that shows `m` once marked. */
-const emptyBox = (id: string, i: number, m?: ClipMod): Box => ({ ...tile(id, SX(i), 35, 4.4), k: 'slot', t: '+', fill: m?.icon || undefined, done: m && !m.icon ? '✓' : undefined, html: m ? cost(m.energy, true) : undefined });
+const emptyBox = (id: string, i: number, m?: ClipMod): Box => ({ ...tile(id, SX(i), 35, SW), k: 'slot', t: '+', fill: m?.icon || undefined, done: m && !m.icon ? '✓' : undefined, html: m ? cost(m.energy, true) : undefined });
 /** The choices row under the sockets; the given ones first, then plain squares. */
 const options = (pre: string, first: Partial<Box>[], n = 7): Box[] =>
-  Array.from({ length: n }, (_, i) => tile(`${pre}${i}`, SX(i), 48, 4.4, { pop: true, ...first[i] }));
+  Array.from({ length: n }, (_, i) => tile(`${pre}${i}`, SX(i), 48, SW, { pop: true, ...first[i] }));
 
 // ---------- Add a mod to my armor (checked against an in-game recording: Y opens details, A applies)
 
@@ -119,7 +118,7 @@ export function tradeClip(d: TradeClipData): Clip {
     credit: L.insight?.length ? { text: `${L.name} numbers: Clarity Community Insights (numbers split by | go with 1|2|3 copies)`, url: 'https://d2clarity.com' } : undefined,
     screens: {
       item: itemScreen(d, [
-        tile('gen', SX(0), 35, 4.4, { html: `<b data-r="gen">+10</b>${cost(d.tenCost, false, 'gencost')}` }),
+        tile('gen', SX(0), 35, SW, { html: `<b data-r="gen">+10</b>${cost(d.tenCost, false, 'gencost')}` }),
         ...d.others.map((m, i) => modBox(`m${i}`, i + 1, m)),
         emptyBox('last', n + 1, L),
         ...options('o', [lastOpt]),

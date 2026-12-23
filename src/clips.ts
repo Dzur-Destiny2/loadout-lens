@@ -77,9 +77,9 @@ export function playClip(clip: Clip): void {
     const el = t ? target(t) : null;
     if (!el || st.verdict) { cur.style.opacity = '0'; return; }
     if (cur.style.opacity !== '1') instant = true;
-    const r = el.getBoundingClientRect(), s = stage.getBoundingClientRect();
     if (instant) cur.classList.add('jump');
-    cur.style.transform = `translate(${r.left - s.left + r.width / 2}px,${r.top - s.top + r.height / 2}px)`;
+    // Layout position, not getBoundingClientRect: pop-up squares are still sliding in when the cursor is placed.
+    cur.style.transform = `translate(${el.offsetLeft + el.offsetWidth / 2}px,${el.offsetTop + el.offsetHeight / 2}px)`;
     cur.style.opacity = '1';
     if (instant) { void cur.offsetWidth; cur.classList.remove('jump'); }
   }

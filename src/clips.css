@@ -39,7 +39,7 @@ dialog.clip::backdrop { background: rgba(0, 0, 0, .7); }
 /* cursor and button prompt */
 .cl-cursor { position: absolute; left: 0; top: 0; width: 5cqw; height: 5cqw; margin: -2.5cqw 0 0 -2.5cqw; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 3px var(--arc), 0 0 0 5px rgba(0, 0, 0, .6); z-index: 2;
   transition: transform .9s cubic-bezier(.5, 0, .2, 1), opacity .3s; opacity: 0; pointer-events: none; }
-.cl-cursor::after { content: ""; position: absolute; inset: 38%; border-radius: 50%; background: #fff; }
+.cl-cursor::after { content: ""; position: absolute; inset: 42%; border-radius: 50%; background: #fff; }
 .cl-cursor.jump { transition: none; }
 .cl-cursor i { position: absolute; inset: -2px; border-radius: 50%; border: 2px solid var(--arc); opacity: 0; }
 .cl-cursor.press i { animation: cl-ring .5s ease-out; }
@@ -52,8 +52,9 @@ dialog.clip::backdrop { background: rgba(0, 0, 0, .7); }
 
 /* side: controls and steps */
 .cl-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.cl-ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.cl-seg { display: flex; margin-left: auto; }
+/* two full-width rows, so nothing wraps or jumps when Pause turns into Play */
+.cl-ctl { display: grid; grid-template-columns: 1fr 1.6fr 1fr; gap: 12px; }
+.cl-seg { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; }
 .cl-seg button { border-radius: 0; } .cl-seg button:first-child { border-radius: 10px 0 0 10px; } .cl-seg button:last-child { border-radius: 0 10px 10px 0; }
 .cl-steps { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 6px; }
 .cl-steps li { counter-increment: s; display: grid; grid-template-columns: 28px 1fr; gap: 8px; padding: 8px 10px; border-radius: 10px; color: var(--dim); cursor: pointer; border: 1px solid transparent; line-height: 1.35; font-size: 15px; }
@@ -208,6 +209,8 @@ dialog.clip::backdrop { background: rgba(0, 0, 0, .7); }
   .fl-tip b { font-size: 2.8cqw; }
   .fl-title { font-size: 3.3cqw; top: 8%; max-width: 54%; }
   .fl-title > span:last-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cl-cursor { width: 5.4cqw; height: 5.4cqw; margin: -2.7cqw 0 0 -2.7cqw; border-width: 2px; box-shadow: 0 0 0 1.5px var(--arc); }
+  .cl-cursor::after { display: none; }
   .fl-nav { font-size: 2.8cqw; }
   .fl-tabs i { font-size: 2.6cqw; }
 }

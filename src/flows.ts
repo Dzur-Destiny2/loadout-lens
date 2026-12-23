@@ -90,6 +90,11 @@ export function flowClip(d: FlowDef): Clip {
 // ---------- building blocks
 
 export const sq = (w: number) => +(w * 1.6).toFixed(2);
+/** Mod socket size and position (% of the scene): far enough apart that the cursor covers one square, not three. */
+export const SW = 5.2;
+export const SX = (i: number) => +(3 + i * 6.4).toFixed(2);
+/** Same idea for the subclass and artifact screens, which fit more in: 5 wide squares starting at x0. */
+const AX = (x0: number, i: number) => +(x0 + i * 6.1).toFixed(2);
 export const tile = (id: string, x: number, y: number, w: number, o: Partial<Box> = {}): Box => ({ id, k: 'tile', x, y, w, h: sq(w), ...o });
 const grid = (pre: string, x: number, y: number, cols: number, rows: number, w: number, imgs: string[] = [], gap = 0.7, o: Partial<Box> = {}): Box[] =>
   Array.from({ length: cols * rows }, (_, i) => tile(`${pre}${i}`, +(x + (i % cols) * (w + gap)).toFixed(2), +(y + Math.floor(i / cols) * (sq(w) + gap * 1.6)).toFixed(2), w, { img: imgs[i], ...o }));
@@ -273,10 +278,10 @@ export const tuningClip = (L: Look = NONE): Clip => {
         boxes: [
           { id: 'big', k: 'art', x: 58, y: 8, w: 26, h: sq(26), img: L.armor[2] },
           label('lm', 3, 30, 36, 'ARMOR MODS   Energy 0/11'),
-          tile('s0', 3, 35, 4.4, { t: '◆' }), tile('s1', 8.1, 35, 4.4), tile('s2', 13.2, 35, 4.4),
-          { ...tile('tune', 18.3, 35, 4.4), k: 'slot', t: '◇', fill: L.icons.tuneHealth },
-          tile('s4', 23.4, 35, 4.4), tile('s5', 28.5, 35, 4.4), tile('s6', 33.6, 35, 4.4),
-          ...[L.icons.tuneMelee, L.icons.tuneHealth, L.icons.tuneBalanced, '', '', '', ''].map((src, i) => tile(`o${i}`, 8.1 + i * 5.1, 48, 4.4, { img: src, pop: true })),
+          tile('s0', SX(0), 35, SW, { t: '◆' }), tile('s1', SX(1), 35, SW), tile('s2', SX(2), 35, SW),
+          { ...tile('tune', SX(3), 35, SW), k: 'slot', t: '◇', fill: L.icons.tuneHealth },
+          tile('s4', SX(4), 35, SW), tile('s5', SX(5), 35, SW), tile('s6', SX(6), 35, SW),
+          ...[L.icons.tuneMelee, L.icons.tuneHealth, L.icons.tuneBalanced, '', '', '', ''].map((src, i) => tile(`o${i}`, SX(i + 1), 48, SW, { img: src, pop: true })),
           tip('tipe', 25, 24, 28, 'Empty Tuning Mod Socket', 'The choices match this armor\'s tuned stat.'),
           tip('tipo', 33, 60, 28, '+Weapons / -Health', '+5 to the tuned stat, -5 to another stat.'),
           tip('tipb', 33, 60, 28, 'Balanced Tuning', 'Slightly raises the three lowest stats on this piece, at no cost.'),
@@ -305,8 +310,8 @@ export const artifactClip = (L: Look = NONE): Clip => {
   const dots: Box[] = [];
   let x = 3;
   a.slots.forEach((n, tier) => {
-    dots.push({ id: `d${tier}`, k: 'deco', x, y: 32, w: n * 5.1 - 0.7, h: 4, t: '•'.repeat(tier + 1) });
-    for (let i = 0; i < n; i++, x += 5.1) slots.push({ ...tile(`p${slots.length}`, x, 37, 4.4), k: 'slot', t: '+', fill: a.perks[tier]?.[i]?.icon });
+    dots.push({ id: `d${tier}`, k: 'deco', x, y: 32, w: n * 6.1 - 1.1, h: 4, t: '•'.repeat(tier + 1) });
+    for (let i = 0; i < n; i++, x += 6.1) slots.push({ ...tile(`p${slots.length}`, +x.toFixed(2), 37, 5), k: 'slot', t: '+', fill: a.perks[tier]?.[i]?.icon });
     x += 1.6;
   });
   const all = slots.map((s) => `art.${s.id}`).join(' ');
@@ -330,7 +335,7 @@ export const artifactClip = (L: Look = NONE): Clip => {
           { id: 'big', k: 'art', x: 62, y: 6, w: 30, h: sq(30), img: a.icon },
           ...dots, ...slots,
           { ...tile('reset', x + 1, 37.6, 3.6, { t: '↺' }), k: 'dot' },
-          ...first.slice(0, 7).map((p, i) => tile(`o${i}`, 3 + i * 5.1, 52, 4.4, { img: p.icon, pop: true })),
+          ...first.slice(0, 7).map((p, i) => tile(`o${i}`, AX(3, i), 52, 5, { img: p.icon, pop: true })),
           tip('tipr', x - 8, 50, 26, 'Reset Artifact', 'Hold A. Clears the perks so you can pick again. Free.'),
           tip('tipo', 22, 66, 30, pick, 'Hover a perk to read it. Press A to apply.'),
         ],
@@ -369,17 +374,17 @@ export const subclassClip = (L: Look = NONE): Clip => {
         title: 'STORMCALLER', sub: 'WARLOCK SUBCLASS', icon: I.stormcaller ?? '', bg: 'arc', bar: 'Show Lore · Hide Menu · Dismiss',
         boxes: [
           { id: 'big', k: 'diamond', x: 5, y: 30, w: 15, h: sq(15), img: I.stormcaller },
-          label('la', 28, 26, 26, 'ABILITIES'),
-          ...[I.chaosReach, I.healingRift, '', '', I.flashbang].map((src, i) => tile(`b${i}`, 28 + i * 5.1, 30, 4.4, { img: src })),
-          label('lx', 57, 26, 20, 'ASPECTS'),
-          tile('x0', 57, 30, 4.4, { img: I.lightningSurge }), tile('x1', 62.1, 30, 4.4, { img: I.ionicSentry, fill: I.arcSoul }),
-          label('lf', 28, 46, 40, 'FRAGMENTS'),
-          ...[I.frag1, I.frag2, I.frag3].map((src, i) => tile(`f${i}`, 28 + i * 5.1, 50, 4.4, { img: src })),
-          { ...tile('f3', 43.3, 50, 4.4), k: 'slot', t: '+', fill: I.frag4 }, { ...tile('f4', 48.4, 50, 4.4), k: 'slot', t: '+' },
-          ...[I.arcSoul, I.lightningSurge, I.ionicSentry].map((src, i) => tile(`o${i}`, 57 + i * 5.1, 43, 4.4, { img: src, pop: true })),
-          ...[I.frag4, I.frag5, I.frag1, I.frag2, I.frag3].map((src, i) => tile(`q${i}`, 28 + i * 5.1, 64, 4.4, { img: src, pop: true })),
-          tip('tipx', 70, 30, 26, 'Arc Soul · Fragment Slots (2)', 'Each aspect lists how many fragment slots it adds. Apply.'),
-          tip('tipf', 55, 62, 28, 'Empty Fragment Socket', 'Fragments change how your abilities work.'),
+          label('la', 26, 26, 29.4, 'ABILITIES'),
+          ...[I.chaosReach, I.healingRift, '', '', I.flashbang].map((src, i) => tile(`b${i}`, AX(26, i), 30, 5, { img: src })),
+          label('lx', 60, 26, 20, 'ASPECTS'),
+          tile('x0', AX(60, 0), 30, 5, { img: I.lightningSurge }), tile('x1', AX(60, 1), 30, 5, { img: I.ionicSentry, fill: I.arcSoul }),
+          label('lf', 26, 46, 29.4, 'FRAGMENTS'),
+          ...[I.frag1, I.frag2, I.frag3].map((src, i) => tile(`f${i}`, AX(26, i), 50, 5, { img: src })),
+          { ...tile('f3', AX(26, 3), 50, 5), k: 'slot', t: '+', fill: I.frag4 }, { ...tile('f4', AX(26, 4), 50, 5), k: 'slot', t: '+' },
+          ...[I.arcSoul, I.lightningSurge, I.ionicSentry].map((src, i) => tile(`o${i}`, AX(60, i), 43, 5, { img: src, pop: true })),
+          ...[I.frag4, I.frag5, I.frag1, I.frag2, I.frag3].map((src, i) => tile(`q${i}`, AX(26, i), 64, 5, { img: src, pop: true })),
+          tip('tipx', 73, 30, 25, 'Arc Soul · Fragment Slots (2)', 'Each aspect lists how many fragment slots it adds. Apply.'),
+          tip('tipf', 58, 62, 28, 'Empty Fragment Socket', 'Fragments change how your abilities work.'),
         ],
       },
     },
