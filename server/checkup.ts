@@ -191,6 +191,8 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     .filter((a) => a.location === id && a.equipped)
     .sort((a, b) => ARMOR_SLOTS.indexOf(SLOT_BY_BUCKET[a.bucket]) - ARMOR_SLOTS.indexOf(SLOT_BY_BUCKET[b.bucket]));
   const setCount: Record<number, { n: number; icon: string }> = {};
+  // An exotic class item's Spirit perks: not read as parts yet, but named for pairings.
+  const spirits = pieces.filter((p) => p.isExotic).flatMap((p) => p.sockets.map((s) => (s.plugHash ? manifest.items[s.plugHash]?.name ?? '' : ''))).filter((n) => /^Spirit of /.test(n));
   const emptySockets: Partial<Record<Slot, { empty: number; free: number; name: string }>> = {};
   const modCount = new Map<number, number>();
   const stats = { ...fragmentStats };
@@ -244,7 +246,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
 
   const weaponHashes = equipped.filter((i) => i.itemType === 3 && WEAPON_SLOTS.includes(SLOT_BY_BUCKET[i.bucket])).map((i) => i.hash);
   const grenade = grenadeOf(manifest, (sub?.sockets ?? []).filter((h): h is number => !!h));
-  const synergy = analyze(parts, elementContext(manifest, grenade, weaponHashes.length >= 3 ? weaponHashes : undefined, (sub?.sockets ?? []).filter((h): h is number => !!h)));
+  const synergy = analyze(parts, { ...elementContext(manifest, grenade, weaponHashes.length >= 3 ? weaponHashes : undefined, (sub?.sockets ?? []).filter((h): h is number => !!h)), equipped: spirits });
   const nameOf = (key: string) => synergy.parts.find((p) => p.key === key)?.name ?? key;
   const made = new Set(synergy.parts.flatMap((p) => p.makes));
   const used = new Set(synergy.parts.flatMap((p) => p.uses));
@@ -501,6 +503,19 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
   const mine = ranked.find((r) => r.hash === artDef?.hash);
   const fitText = (r: ArtifactFit) => (r.matches.length ? `It fits your ${r.matches.join(', ')}.` : '');
   const artTile = (r: ArtifactFit): TileLite => ({ hash: r.hash, name: r.name, icon: r.icon, label: `Artifact · works best with ${[...r.elements, ...r.weapons].join(', ')}` });
+  // No exotic armor: the biggest single piece of a build is missing (Jason, 2026.12.20).
+  if (pieces.length && !pieces.some((p) => p.isExotic)) {
+    const el = subElement ? ELEMENT_LABEL[subElement].toLowerCase() : '';
+    const seenX = new Set<string>();
+    const owned = inv.items
+      .filter((i) => i.itemType === 2 && i.isExotic && (i.classType === classType || i.classType === 3))
+      .filter((i) => (seenX.has(i.name) ? false : (seenX.add(i.name), true)))
+      .map((i) => ({ i, fits: el && exoticPart(manifest, i.hash).some((p) => p.text.toLowerCase().includes(el)) ? 1 : 0 }))
+      .sort((a, b) => b.fits - a.fits)
+      .slice(0, 3)
+      .map(({ i }) => ({ hash: i.hash, name: i.name, icon: i.icon, label: `Exotic · ${i.location === 'vault' ? 'in your vault' : 'you own it'}` }));
+    findings.push({ level: 'improve', title: 'No exotic armor equipped', detail: `You can wear one exotic armor piece, and it is usually what a build is built around. ${owned.length ? `Some you own${el ? `, ones that mention ${ELEMENT_LABEL[subElement!]} first` : ''}:` : 'You don\'t own one for this class yet.'}`, tiles: owned.length ? owned : undefined });
+  }
   if (!artDef) {
     findings.push({ level: 'improve', title: 'No artifact equipped', detail: `Artifacts add perks on top of your build. ${best?.score ? `${best.name} suits this setup best. ${fitText(best)}` : 'Pick the one whose "Works best with" list matches your subclass and weapons.'}`, tiles: best?.score ? [artTile(best)] : undefined });
   } else {

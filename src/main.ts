@@ -1,4 +1,5 @@
-import { playClip, saveLoadoutClip, socketClip, tradeClip, type ClipMod } from './clips.js';
+import { playClip, type ClipMod } from './clips.js';
+import { saveLoadoutClip, socketClip, tradeClip } from './gearclips.js';
 import { GROUP_LINKS, HOWTOS, type Samples } from './howto.js';
 
 // ---------- Types (mirror server/compare.ts) ----------
@@ -14,7 +15,7 @@ interface PieceRow { upgradeLevel: number;
 interface Result { totals: Record<StatKey, number>; baseTotals: Record<StatKey, number>; moves: number; setsMet: boolean; combosChecked: number; pieceRows: PieceRow[] }
 interface HowToGet { source?: string; dbUrl: string; guideUrl: string }
 interface Tile { hash: number; name: string; icon: string; effect?: string; energy?: number; done: boolean; label?: string; replaces?: string; link?: string; insight?: string[] }
-interface SynPart { key: string; hash: number; name: string; icon: string; kind: string; count: number; link?: string; uses: string[]; makes: string[] }
+interface SynPart { key: string; hash: number; name: string; icon: string; kind: string; count: number; link?: string; uses: string[]; makes: string[]; fromSuper?: boolean }
 interface Synergy {
   parts: SynPart[];
   keywords: { id: string; label: string; help: string; makers: string[]; sources?: string[]; users: string[] }[];
@@ -22,8 +23,10 @@ interface Synergy {
   missing: { id: string; label: string; users: string[] }[];
   stats: { stat: StatKey; parts: string[] }[];
   labels: Record<string, { label: string; help: string }>;
-  inactive: { part: string; what: 'grenade' | 'weapon'; wants: string[]; reason: string; dead: boolean }[];
+  inactive: { part: string; what: 'grenade' | 'weapon' | 'super'; wants: string[]; reason: string; dead: boolean }[];
   damage: { id: 'empower' | 'debuff' | 'surge'; label: string; help: string; parts: string[] }[];
+  superActive?: { part: string; text: string }[];
+  pairs?: { part: string; with: string[]; have: string[] }[];
 }
 interface TileLite { hash: number; name: string; icon: string; effect?: string; label?: string; energy?: number; link?: string; insight?: string[] }
 interface ArtifactFit { hash: number; name: string; icon: string; elements: string[]; weapons: string[]; score: number; matches: string[] }
@@ -510,7 +513,7 @@ function renderSynergy(s: Synergy, title: string, intro: string) {
     .map((k) =>
       h('div', { className: 'feed' },
         h('div', {}, kwChip(s, k.id), h('span', { className: 'small muted' }, ` ${k.help}`)),
-        h('div', { className: 'feed-row' }, h('span', { className: 'feed-label' }, 'Made by'), ...(k.sources ?? []).map((id) => kwChip(s, id)), ...k.makers.map((m) => partChip(part(m)))),
+        h('div', { className: 'feed-row' }, h('span', { className: 'feed-label' }, 'Made by'), ...(k.sources ?? []).map((id) => kwChip(s, id)), ...k.makers.flatMap((m) => [partChip(part(m)), part(m)?.fromSuper ? h('span', { className: 'small muted' }, '(from your Super, not guaranteed)') : null])),
         h('div', { className: 'feed-row' }, h('span', { className: 'feed-label' }, 'Used by'), ...k.users.map((m) => partChip(part(m)))),
       ));
 
@@ -528,7 +531,7 @@ function renderSynergy(s: Synergy, title: string, intro: string) {
   );
   const offs = s.inactive.length
     ? h('div', { className: 'element-warn' },
-        h('h3', {}, '⚠ Does not fit the grenade or weapons'),
+        h('h3', {}, '⚠ Does not fit the grenade, weapons or Super'),
         ...s.inactive.map((i) => h('div', { className: 'feed-row' }, partChip(part(i.part)), h('span', { className: 'small' }, i.reason))))
     : null;
 
@@ -540,6 +543,21 @@ function renderSynergy(s: Synergy, title: string, intro: string) {
       ? h('div', {}, h('h3', {}, 'The engine'), h('p', { className: 'small muted' }, 'These loops keep themselves going: each step pays for the next.'), ...loops)
       : h('p', { className: 'small muted' }, 'No self-feeding loop found. The pieces still work, but each one needs its own trigger.'),
     feeds.length ? h('div', {}, h('h3', {}, 'What feeds what'), h('div', { className: 'feeds' }, ...feeds)) : null,
+    s.superActive?.length
+      ? h('div', {}, h('h3', {}, 'While your Super is active'),
+          h('p', { className: 'small muted' }, 'These only last while your Super is up, so they are not part of the loops above.'),
+          ...s.superActive.map((x) => h('div', { className: 'feed-row' }, partChip(part(x.part)), h('span', { className: 'small' }, x.text))))
+      : null,
+    s.pairs?.length
+      ? h('div', {}, h('h3', {}, 'Exotics that pair with it'),
+          ...s.pairs.map((x) => {
+            const name = (n: string) => (/^Spirit of /.test(n) ? `an exotic class item with ${n}` : n);
+            const list = x.with.map(name);
+            const or = list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`;
+            return h('div', { className: 'feed-row' }, partChip(part(x.part)),
+              h('span', { className: 'small' }, `Pairs with ${or}.${x.have.length ? ` This setup has ${x.have.map(name).join(' and ')}.` : ''}`));
+          }))
+      : null,
     damage,
     s.stats.length
       ? h('div', {}, h('h3', {}, 'Stats that matter'), ...s.stats.map((st) => h('p', { className: 'small' }, h('strong', {}, LABEL[st.stat]), ` makes ${names(st.parts)} stronger.`)))

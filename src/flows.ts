@@ -4,7 +4,7 @@
  * the order of screens). Drawn in our own style. Item icons come from Bungie's item database through
  * /api/howto and are linked from bungie.net; without them the clips draw plain shapes.
  */
-import { esc, WORLD, type Clip, type Step } from './clips.js';
+import { esc, WORLD, type Clip, type Q, type St, type Step } from './clips.js';
 
 /** Mirrors server/howto.ts. */
 export interface Look {
@@ -16,30 +16,32 @@ export interface Look {
   artifacts: { name: string; icon: string }[];
   artifact?: { name: string; icon: string; slots: number[]; perks: { name: string; icon: string }[][] };
 }
-const NONE: Look = { icons: {}, armor: [], weapons: [], shaders: [], emotes: [], artifacts: [] };
+export const NONE: Look = { icons: {}, armor: [], weapons: [], shaders: [], emotes: [], artifacts: [] };
 
-type Kind = 'tile' | 'slot' | 'row' | 'btn' | 'tab' | 'tip' | 'label' | 'banner' | 'guard' | 'wide' | 'diamond' | 'dot' | 'art' | 'deco';
+export type Kind = 'tile' | 'slot' | 'row' | 'btn' | 'tab' | 'tip' | 'label' | 'banner' | 'guard' | 'wide' | 'diamond' | 'dot' | 'art' | 'deco' | 'pane' | 'meter';
 /**
  * x, y, w, h in % of the 16:10 scene (a square tile is h = w × 1.6).
  * img: icon shown always; fill: icon shown once the box is marked; done: text that replaces the
  * label once marked (a check badge on tiles); pop: hidden until named in st.show.
+ * html: extra markup we build ourselves (escaped), for parts a clip's paint() updates; c: extra class.
  */
-interface Box { id: string; k: Kind; x: number; y: number; w: number; h: number; t?: string; s?: string; img?: string; fill?: string; done?: string; pop?: boolean }
+export interface Box { id: string; k: Kind; x: number; y: number; w: number; h: number; t?: string; s?: string; img?: string; fill?: string; done?: string; pop?: boolean; html?: string; c?: string }
 type Bg = 'char' | 'orbit' | 'world' | 'map' | 'grey' | 'teal' | 'purple' | 'arc' | 'dark';
-interface Screen { title?: string; sub?: string; icon?: string; bar?: string; bg?: Bg; nav?: 'CHARACTER' | 'INVENTORY'; boxes: Box[] }
-interface FlowDef { title: string; note: string; screens: Record<string, Screen>; steps: Step[] }
+export interface Screen { title?: string; sub?: string; icon?: string; bar?: string; bg?: Bg; nav?: 'CHARACTER' | 'INVENTORY'; boxes: Box[] }
+/** base: extra state a clip keeps; paint: updates the parts that change with it; extra: markup over every screen. */
+export interface FlowDef { title: string; note: string; credit?: Clip['credit']; screens: Record<string, Screen>; steps: Step[]; base?: St; paint?: (q: Q, st: St) => void; extra?: string }
 
 const GUARD = '<svg viewBox="0 0 200 260"><path d="M100 18c-26 0-44 22-44 50 0 14 5 26 13 34-30 10-50 36-56 76l-5 82h184l-5-82c-6-40-26-66-56-76 8-8 13-20 13-34 0-28-18-50-44-50z"/><circle cx="90" cy="70" r="3.5"/><circle cx="110" cy="70" r="3.5"/></svg>';
 const SHIP = '<svg class="fl-ship" viewBox="0 0 200 80"><path d="M10 44 60 30l40-14h30l30 10 30 6-30 8-30 12h-40L60 48Z"/><circle cx="132" cy="38" r="6"/></svg>';
-const img = (src?: string) => (src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '');
+export const img = (src?: string) => (src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '');
 const NAV_TABS = ['CLAN', 'COLLECTIONS', 'JOURNEY', 'CHARACTER', 'INVENTORY'];
 
 function boxHtml(scr: string, b: Box): string {
   const inner = b.k === 'guard' ? GUARD
-    : `${img(b.img)}${b.fill ? `<span class="fl-fill">${img(b.fill)}</span>` : ''}${b.t ? `<b>${esc(b.t)}</b>` : ''}${b.s ? `<small>${esc(b.s)}</small>` : ''}${b.done ? `<em>${esc(b.done)}</em>` : ''}`;
+    : `${img(b.img)}${b.fill ? `<span class="fl-fill">${img(b.fill)}</span>` : ''}${b.t ? `<b>${esc(b.t)}</b>` : ''}${b.s ? `<small>${esc(b.s)}</small>` : ''}${b.done ? `<em>${esc(b.done)}</em>` : ''}${b.html ?? ''}`;
   // Tooltips size to their text, so they never spill out of a fixed box on a small screen.
   const size = b.k === 'tip' ? `width:${b.w}%` : `width:${b.w}%;height:${b.h}%`;
-  return `<div class="fl-b fl-${b.k}${b.pop ? ' pop' : ''}${b.img ? ' has-img' : ''}" data-t="${scr}.${b.id}" style="left:${b.x}%;top:${b.y}%;${size}">${inner}</div>`;
+  return `<div class="fl-b fl-${b.k}${b.pop ? ' pop' : ''}${b.img ? ' has-img' : ''}${b.c ? ` ${b.c}` : ''}" data-t="${scr}.${b.id}" style="left:${b.x}%;top:${b.y}%;${size}">${inner}</div>`;
 }
 
 function screenHtml(n: string, s: Screen): string {
@@ -62,11 +64,13 @@ export function flowClip(d: FlowDef): Clip {
   return {
     title: d.title,
     note: d.note,
-    scene: names.map((n) => screenHtml(n, d.screens[n])).join(''),
-    base: { screen: names[0], sel: null, show: '', mark: '', fx: null },
+    credit: d.credit,
+    scene: names.map((n) => screenHtml(n, d.screens[n])).join('') + (d.extra ?? ''),
+    base: { screen: names[0], sel: null, show: '', mark: '', fx: null, ...d.base },
     steps: d.steps,
     render(q, st) {
       const show = String(st.show ?? '').split(' '), marks = String(st.mark ?? '').split(' ');
+      q('.cl-scene').dataset.screen = String(st.screen);
       q('.cl-scene').querySelectorAll<HTMLElement>('.fl-scr').forEach((el) => {
         const on = el.dataset.s === st.screen;
         el.classList.toggle('on', on);
@@ -78,21 +82,27 @@ export function flowClip(d: FlowDef): Clip {
         el.classList.toggle('show', show.includes(t));
         el.classList.toggle('marked', marks.includes(t));
       });
+      d.paint?.(q, st);
     },
   };
 }
 
 // ---------- building blocks
 
-const sq = (w: number) => +(w * 1.6).toFixed(2);
-const tile = (id: string, x: number, y: number, w: number, o: Partial<Box> = {}): Box => ({ id, k: 'tile', x, y, w, h: sq(w), ...o });
+export const sq = (w: number) => +(w * 1.6).toFixed(2);
+/** Mod socket size and position (% of the scene): far enough apart that the cursor covers one square, not three. */
+export const SW = 5.2;
+export const SX = (i: number) => +(3 + i * 6.4).toFixed(2);
+/** Same idea for the subclass and artifact screens, which fit more in: 5 wide squares starting at x0. */
+const AX = (x0: number, i: number) => +(x0 + i * 6.1).toFixed(2);
+export const tile = (id: string, x: number, y: number, w: number, o: Partial<Box> = {}): Box => ({ id, k: 'tile', x, y, w, h: sq(w), ...o });
 const grid = (pre: string, x: number, y: number, cols: number, rows: number, w: number, imgs: string[] = [], gap = 0.7, o: Partial<Box> = {}): Box[] =>
   Array.from({ length: cols * rows }, (_, i) => tile(`${pre}${i}`, +(x + (i % cols) * (w + gap)).toFixed(2), +(y + Math.floor(i / cols) * (sq(w) + gap * 1.6)).toFixed(2), w, { img: imgs[i], ...o }));
-const tip = (id: string, x: number, y: number, w: number, t: string, s: string): Box => ({ id, k: 'tip', x, y, w, h: 0, t, s, pop: true });
-const label = (id: string, x: number, y: number, w: number, t: string): Box => ({ id, k: 'label', x, y, w, h: 4, t });
+export const tip = (id: string, x: number, y: number, w: number, t: string, s: string): Box => ({ id, k: 'tip', x, y, w, h: 0, t, s, pop: true });
+export const label = (id: string, x: number, y: number, w: number, t: string): Box => ({ id, k: 'label', x, y, w, h: 4, t });
 const row = (id: string, x: number, y: number, w: number, t: string, o: Partial<Box> = {}): Box => ({ id, k: 'row', x, y, w, h: 5.6, t, ...o });
 const btn = (id: string, x: number, y: number, w: number, t: string): Box => ({ id, k: 'btn', x, y, w, h: 6, t });
-const ids = (scr: string, pre: string, n: number) => Array.from({ length: n }, (_, i) => `${scr}.${pre}${i}`).join(' ');
+export const ids = (scr: string, pre: string, n: number) => Array.from({ length: n }, (_, i) => `${scr}.${pre}${i}`).join(' ');
 
 /** The Character screen: subclass and weapons left of your Guardian, armor right. */
 function charBoxes(L: Look): Box[] {
@@ -106,7 +116,7 @@ function charBoxes(L: Look): Box[] {
     ...['Helmet', 'Arms', 'Chest', 'Legs', 'Class item'].map((s, i) => tile(`a${i + 1}`, 74, 19 + i * 11, 4.6, { img: L.armor[i], s })),
   ];
 }
-const charScreen = (L: Look, extra: Box[] = []): Screen => ({ bg: 'char', nav: 'CHARACTER', bar: 'Toggle: Vault · ✚ Vault · Gear Stats · Dismiss', boxes: [...charBoxes(L), ...extra] });
+export const charScreen = (L: Look, extra: Box[] = []): Screen => ({ bg: 'char', nav: 'CHARACTER', bar: 'Toggle: Vault · ✚ Vault · Gear Stats · Dismiss', boxes: [...charBoxes(L), ...extra] });
 
 /** The lower half of the Character screen (D-pad down): cosmetics either side of your Guardian. */
 const cosScreen = (L: Look, extra: Box[] = []): Screen => ({
@@ -139,7 +149,7 @@ function invBoxes(L: Look, list: 'cons' | 'mods'): Box[] {
   ];
 }
 
-const openChar: Step = { txt: (k) => `Press ${k.menu[1]} to open your Character screen.`, acts: [{ key: 'menu', label: 'Character screen', st: { screen: 'char' } }] };
+export const openChar: Step = { txt: (k) => `Press ${k.menu[1]} to open your Character screen.`, acts: [{ key: 'menu', label: 'Character screen', st: { screen: 'char' } }] };
 const backOut = (what = 'back out'): Step => ({ txt: (k) => `Press ${k.B[1]} to ${what}. Done.`, acts: [{ key: 'B', label: 'Back' }], hold: 3000 });
 const toInventory: Step = { txt: (k) => `Press ${k.menu[1]}, then ${k.RB[1]} to move to the Inventory tab.`, acts: [{ key: 'menu', label: 'Menu', st: { screen: 'char' } }, { key: 'RB', label: 'Inventory', st: { screen: 'inv' } }] };
 
@@ -268,10 +278,10 @@ export const tuningClip = (L: Look = NONE): Clip => {
         boxes: [
           { id: 'big', k: 'art', x: 58, y: 8, w: 26, h: sq(26), img: L.armor[2] },
           label('lm', 3, 30, 36, 'ARMOR MODS   Energy 0/11'),
-          tile('s0', 3, 35, 4.4, { t: '◆' }), tile('s1', 8.1, 35, 4.4), tile('s2', 13.2, 35, 4.4),
-          { ...tile('tune', 18.3, 35, 4.4), k: 'slot', t: '◇', fill: L.icons.tuneHealth },
-          tile('s4', 23.4, 35, 4.4), tile('s5', 28.5, 35, 4.4), tile('s6', 33.6, 35, 4.4),
-          ...[L.icons.tuneMelee, L.icons.tuneHealth, L.icons.tuneBalanced, '', '', '', ''].map((src, i) => tile(`o${i}`, 8.1 + i * 5.1, 48, 4.4, { img: src, pop: true })),
+          tile('s0', SX(0), 35, SW, { t: '◆' }), tile('s1', SX(1), 35, SW), tile('s2', SX(2), 35, SW),
+          { ...tile('tune', SX(3), 35, SW), k: 'slot', t: '◇', fill: L.icons.tuneHealth },
+          tile('s4', SX(4), 35, SW), tile('s5', SX(5), 35, SW), tile('s6', SX(6), 35, SW),
+          ...[L.icons.tuneMelee, L.icons.tuneHealth, L.icons.tuneBalanced, '', '', '', ''].map((src, i) => tile(`o${i}`, SX(i + 1), 48, SW, { img: src, pop: true })),
           tip('tipe', 25, 24, 28, 'Empty Tuning Mod Socket', 'The choices match this armor\'s tuned stat.'),
           tip('tipo', 33, 60, 28, '+Weapons / -Health', '+5 to the tuned stat, -5 to another stat.'),
           tip('tipb', 33, 60, 28, 'Balanced Tuning', 'Slightly raises the three lowest stats on this piece, at no cost.'),
@@ -300,8 +310,8 @@ export const artifactClip = (L: Look = NONE): Clip => {
   const dots: Box[] = [];
   let x = 3;
   a.slots.forEach((n, tier) => {
-    dots.push({ id: `d${tier}`, k: 'deco', x, y: 32, w: n * 5.1 - 0.7, h: 4, t: '•'.repeat(tier + 1) });
-    for (let i = 0; i < n; i++, x += 5.1) slots.push({ ...tile(`p${slots.length}`, x, 37, 4.4), k: 'slot', t: '+', fill: a.perks[tier]?.[i]?.icon });
+    dots.push({ id: `d${tier}`, k: 'deco', x, y: 32, w: n * 6.1 - 1.1, h: 4, t: '•'.repeat(tier + 1) });
+    for (let i = 0; i < n; i++, x += 6.1) slots.push({ ...tile(`p${slots.length}`, +x.toFixed(2), 37, 5), k: 'slot', t: '+', fill: a.perks[tier]?.[i]?.icon });
     x += 1.6;
   });
   const all = slots.map((s) => `art.${s.id}`).join(' ');
@@ -325,7 +335,7 @@ export const artifactClip = (L: Look = NONE): Clip => {
           { id: 'big', k: 'art', x: 62, y: 6, w: 30, h: sq(30), img: a.icon },
           ...dots, ...slots,
           { ...tile('reset', x + 1, 37.6, 3.6, { t: '↺' }), k: 'dot' },
-          ...first.slice(0, 7).map((p, i) => tile(`o${i}`, 3 + i * 5.1, 52, 4.4, { img: p.icon, pop: true })),
+          ...first.slice(0, 7).map((p, i) => tile(`o${i}`, AX(3, i), 52, 5, { img: p.icon, pop: true })),
           tip('tipr', x - 8, 50, 26, 'Reset Artifact', 'Hold A. Clears the perks so you can pick again. Free.'),
           tip('tipo', 22, 66, 30, pick, 'Hover a perk to read it. Press A to apply.'),
         ],
@@ -364,17 +374,17 @@ export const subclassClip = (L: Look = NONE): Clip => {
         title: 'STORMCALLER', sub: 'WARLOCK SUBCLASS', icon: I.stormcaller ?? '', bg: 'arc', bar: 'Show Lore · Hide Menu · Dismiss',
         boxes: [
           { id: 'big', k: 'diamond', x: 5, y: 30, w: 15, h: sq(15), img: I.stormcaller },
-          label('la', 28, 26, 26, 'ABILITIES'),
-          ...[I.chaosReach, I.healingRift, '', '', I.flashbang].map((src, i) => tile(`b${i}`, 28 + i * 5.1, 30, 4.4, { img: src })),
-          label('lx', 57, 26, 20, 'ASPECTS'),
-          tile('x0', 57, 30, 4.4, { img: I.lightningSurge }), tile('x1', 62.1, 30, 4.4, { img: I.ionicSentry, fill: I.arcSoul }),
-          label('lf', 28, 46, 40, 'FRAGMENTS'),
-          ...[I.frag1, I.frag2, I.frag3].map((src, i) => tile(`f${i}`, 28 + i * 5.1, 50, 4.4, { img: src })),
-          { ...tile('f3', 43.3, 50, 4.4), k: 'slot', t: '+', fill: I.frag4 }, { ...tile('f4', 48.4, 50, 4.4), k: 'slot', t: '+' },
-          ...[I.arcSoul, I.lightningSurge, I.ionicSentry].map((src, i) => tile(`o${i}`, 57 + i * 5.1, 43, 4.4, { img: src, pop: true })),
-          ...[I.frag4, I.frag5, I.frag1, I.frag2, I.frag3].map((src, i) => tile(`q${i}`, 28 + i * 5.1, 64, 4.4, { img: src, pop: true })),
-          tip('tipx', 70, 30, 26, 'Arc Soul · Fragment Slots (2)', 'Each aspect lists how many fragment slots it adds. Apply.'),
-          tip('tipf', 55, 62, 28, 'Empty Fragment Socket', 'Fragments change how your abilities work.'),
+          label('la', 26, 26, 29.4, 'ABILITIES'),
+          ...[I.chaosReach, I.healingRift, '', '', I.flashbang].map((src, i) => tile(`b${i}`, AX(26, i), 30, 5, { img: src })),
+          label('lx', 60, 26, 20, 'ASPECTS'),
+          tile('x0', AX(60, 0), 30, 5, { img: I.lightningSurge }), tile('x1', AX(60, 1), 30, 5, { img: I.ionicSentry, fill: I.arcSoul }),
+          label('lf', 26, 46, 29.4, 'FRAGMENTS'),
+          ...[I.frag1, I.frag2, I.frag3].map((src, i) => tile(`f${i}`, AX(26, i), 50, 5, { img: src })),
+          { ...tile('f3', AX(26, 3), 50, 5), k: 'slot', t: '+', fill: I.frag4 }, { ...tile('f4', AX(26, 4), 50, 5), k: 'slot', t: '+' },
+          ...[I.arcSoul, I.lightningSurge, I.ionicSentry].map((src, i) => tile(`o${i}`, AX(60, i), 43, 5, { img: src, pop: true })),
+          ...[I.frag4, I.frag5, I.frag1, I.frag2, I.frag3].map((src, i) => tile(`q${i}`, AX(26, i), 64, 5, { img: src, pop: true })),
+          tip('tipx', 73, 30, 25, 'Arc Soul · Fragment Slots (2)', 'Each aspect lists how many fragment slots it adds. Apply.'),
+          tip('tipf', 58, 62, 28, 'Empty Fragment Socket', 'Fragments change how your abilities work.'),
         ],
       },
     },
