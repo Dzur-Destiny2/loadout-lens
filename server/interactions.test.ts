@@ -9,7 +9,7 @@ import type { Part } from './synergy.js';
 // and the Docker build have no keys, so give it placeholders before loading.
 for (const k of ['BUNGIE_API_KEY', 'BUNGIE_CLIENT_ID', 'BUNGIE_CLIENT_SECRET']) process.env[k] ||= 'not-used-by-this-check';
 const { INTERACTIONS } = await import('./interactions.js');
-const { analyze } = await import('./synergy.js');
+const { analyze, makesOf, needsText } = await import('./synergy.js');
 
 /** Bungie's description of each part, as the app sees it. */
 const TEXT: Record<string, { kind: string; text: string; partName?: string }> = {
@@ -53,7 +53,7 @@ for (const [i, row] of INTERACTIONS.entries()) {
 // Song of Flame's Radiant is not a steady buff: it is not in "Buffs on you" and nothing waits on it.
 const song = analyze([part('Song of Flame', 1)]);
 assert.ok(!song.damage.find((d) => d.id === 'empower')!.parts.length, 'Song of Flame is not a steady buff on you');
-assert.ok(!song.missing.some((m) => m.id === 'radiant'), 'Song of Flame does not need Radiant');
+assert.ok(!song.missing.length, 'Song of Flame does not need Radiant, or anything else');
 assert.equal(song.superActive.length, 1);
 
 // Outside the Super, Facet of Dawn is what makes you Radiant.
@@ -67,7 +67,46 @@ for (const id of ['amplified', 'boltCharge']) {
   assert.ok(k && k.makers.includes('p1') && k.users.includes('p2'), `Lightning Surge feeds Spark of Frequency (${id})`);
 }
 // Alone, Spark of Frequency makes no Bolt Charge: it waits on another source.
-assert.ok(analyze([part('Spark of Frequency', 1)]).missing.some((m) => m.id === 'boltCharge'), 'Spark of Frequency needs a Bolt Charge source');
+const waits = (s: ReturnType<typeof analyze>, key: string) => s.missing.find((m) => m.users.includes(key));
+assert.ok(waits(analyze([part('Spark of Frequency', 1)]), 'p1')?.needs.some((n) => n.id === 'boltCharge'), 'Spark of Frequency needs a Bolt Charge source');
+
+// ---- Waiting on something (Jason approved the rules, 2026.12.23) ----
+OTHER['Elemental Charge'] = { kind: 'Armor mod', text: 'Collecting an Elemental pickup or destroying a Tangle has an escalating chance to give you Armor Charge.\n\nElemental pickups include [Solar]Firesprites, [Void]Void Breaches, [Arc]Ionic Traces, [Stasis]Stasis Shards, and [Strand]Strand Tangles.' };
+OTHER['Squad Goals'] = { kind: 'Artifact perk', text: 'Performing a finisher while you are amplified grants Amplified to nearby allies. \n\nPerforming a finisher while you have Woven Mail grants Woven Mail to nearby allies. \n\nPerforming a finisher while you have Devour grants Devour to nearby allies.' };
+OTHER['Facet of Hope'] = { kind: 'Fragment', text: 'While you have an elemental buff, your class ability regenerates more quickly.' };
+OTHER['Facet of Bravery'] = { kind: 'Fragment', text: 'Defeating targets with grenade final blows grants Volatile Rounds to your [Void] Void weapons. Defeating targets with powered melee final blows grants Unraveling Rounds to your [Strand] Strand weapons.' };
+OTHER['Arc Weapon Surge'] = { kind: 'Armor mod', text: 'Your Arc weapons gain a small bonus to damage while you have any Armor Charge. Your Armor Charge now decays over time.' };
+OTHER['Arc Siphon'] = { kind: 'Armor mod', text: 'Rapid Arc weapon final blows create an Orb of Power.' };
+
+// Any one way in is enough. Spark of Ions works with Jolt or Bolt Charge; Elemental Charge with pickups or Tangles.
+assert.ok(!waits(analyze([other('Spark of Ions', 1), part('Ascension', 2)]), 'p1'), 'Spark of Ions: Jolt alone is enough');
+assert.ok(!waits(analyze([other('Elemental Charge', 1), part('Spark of Discharge', 2)]), 'p1'), 'Elemental Charge: Ionic Traces are enough, no Tangles needed');
+const ions = waits(analyze([other('Spark of Ions', 1)]), 'p1')!;
+assert.equal(needsText(ions), 'Bolt Charge or Jolt', 'with neither, both are named, as either/or');
+// Unless a confirmed row says it needs them all: Spark of Frequency needs to be Amplified and a Bolt Charge source.
+const amped = waits(analyze([part('Spark of Frequency', 1), part('Getaway Artist', 2)]), 'p1')!;
+assert.equal(needsText(amped), 'Bolt Charge', 'Spark of Frequency: Amplified alone is not enough');
+assert.equal(needsText(waits(analyze([part('Spark of Frequency', 1)]), 'p1')!), 'Bolt Charge and Amplified');
+// Only a confirmed row is certain. The checkup makes a Fix from nothing else.
+assert.ok(amped.confirmed && !ions.confirmed, 'Spark of Frequency is confirmed, Spark of Ions is read from its text');
+// A part can't feed itself: Squad Goals only passes on a buff you already have.
+assert.ok(waits(analyze([other('Squad Goals', 1)]), 'p1'), 'Squad Goals waits on a buff from something else');
+assert.ok(!analyze([other('Squad Goals', 1)]).keywords.some((k) => k.id === 'devour'), '"What feeds what" does not show Squad Goals feeding itself');
+assert.ok(!waits(analyze([other('Squad Goals', 1), part('Feed the Void', 2)]), 'p1'), 'Squad Goals with Devour from Feed the Void');
+// Volatile and Unraveling Rounds are not buffs on you, so they don't feed Facet of Hope (Jason, 2026.12.23).
+assert.ok(waits(analyze([other('Facet of Hope', 1), other('Facet of Bravery', 2)]), 'p1'), 'Volatile and Unraveling Rounds do not feed Facet of Hope');
+assert.ok(!waits(analyze([other('Facet of Hope', 1), part('Facet of Dawn', 2)]), 'p1'), 'Radiant feeds Facet of Hope');
+// Weapons make no Orbs of Power on their own (Jason, 2026.12.23), so nothing gives Armor Charge without an Orb source.
+const surge = analyze([other('Arc Weapon Surge', 1)]);
+assert.ok(waits(surge, 'p1') && !surge.keywords.some((k) => k.id === 'armorCharge'), 'no Orb source: Armor Charge is missing, not "made by Orbs of Power"');
+assert.deepEqual(analyze([other('Arc Weapon Surge', 1), other('Arc Siphon', 2)]).keywords.find((k) => k.id === 'armorCharge')?.sources, ['orb'], 'a siphon makes Orbs, which give Armor Charge');
+
+// Suggestions read the confirmed list first: Bleak Watcher slows and freezes, Spark of Frequency makes no Bolt Charge.
+for (const row of INTERACTIONS) {
+  const t = TEXT[row.name];
+  assert.deepEqual(makesOf(t.partName ?? row.name, t.text), { makes: row.makes, confirmed: true }, `${row.name}: suggestions use the confirmed row`);
+}
+assert.equal(makesOf('Arc Siphon', OTHER['Arc Siphon'].text).confirmed, false, 'anything else is not confirmed');
 
 // Bleak Watcher kills count as grenade kills: grenade-kill perks still use your grenade alongside it.
 const bleak = analyze([part('Bleak Watcher', 1), other('Echo of Instability', 2)]);

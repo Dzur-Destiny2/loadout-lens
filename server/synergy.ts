@@ -77,6 +77,17 @@ export interface KeywordInfo {
   users: string[];
 }
 
+/** Parts with nothing in the setup to set them off. */
+export interface Waiting {
+  /** What would set them off. */
+  needs: { id: string; label: string }[];
+  /** They need all of `needs`. Otherwise any one is enough. */
+  all: boolean;
+  users: string[];
+  /** From the confirmed list. False means the text reader worked it out, so it may be wrong: say so, and never call it a Fix. */
+  confirmed: boolean;
+}
+
 export interface LoopStep {
   from: string;
   to: string;
@@ -90,8 +101,8 @@ export interface Synergy {
   parts: PartInfo[];
   keywords: KeywordInfo[];
   loops: { steps: LoopStep[] }[];
-  /** Something a part needs that nothing in the setup makes. */
-  missing: { id: string; label: string; users: string[] }[];
+  /** Parts waiting on something nothing else in the setup makes. */
+  missing: Waiting[];
   /** Parts that get better with a stat (e.g. "scaled by your Grenade stat"). */
   stats: { stat: StatKey; parts: string[] }[];
   /** Plain names and one-line help for every keyword id used above. */
@@ -120,7 +131,8 @@ interface Keyword {
 
 const DEBUFFS = ['scorch', 'jolt', 'blind', 'weaken', 'suppress', 'volatile', 'slow', 'freeze', 'shatter', 'unravel', 'sever', 'suspend'];
 const DARKNESS_DEBUFFS = ['slow', 'freeze', 'shatter', 'unravel', 'sever', 'suspend'];
-const BUFFS = ['amplified', 'boltCharge', 'radiant', 'restoration', 'cure', 'wovenMail', 'frostArmor', 'overshield', 'invisibility', 'devour', 'volatileRounds', 'unravelingRounds'];
+// Volatile Rounds and Unraveling Rounds are not here: they put a debuff on the target, not a buff on you (Jason, 2026.12.23).
+const BUFFS = ['amplified', 'boltCharge', 'radiant', 'restoration', 'cure', 'wovenMail', 'frostArmor', 'overshield', 'invisibility', 'devour'];
 const PICKUPS = ['ionicTrace', 'firesprite', 'voidBreach', 'stasisShard', 'tangle'];
 
 /** Order matters: longer phrases are matched (and blanked out) before the words inside them. */
@@ -278,6 +290,12 @@ function stripTargets(sentence: string): string {
   return sentence.replace(TARGETS, (m) => ' '.repeat(m.length));
 }
 
+/** What a part makes: the confirmed row if there is one, otherwise what the text reader finds. */
+export function makesOf(name: string, text: string): { makes: string[]; confirmed: boolean } {
+  const known = interactionFor(name);
+  return known ? { makes: known.makes, confirmed: true } : { makes: read(text).makes, confirmed: false };
+}
+
 type Gate = (clause: string) => { what: 'grenade' | 'weapon' | 'super'; wants: string[] } | null;
 
 export function read(text: string, gate?: Gate): { uses: string[]; makes: string[]; stats: StatKey[]; off: { what: 'grenade' | 'weapon' | 'super'; wants: string[] }[]; activeMakes: number; live: number } {
@@ -373,6 +391,11 @@ function makeGate(ctx: Context, kind: string): Gate | undefined {
 }
 
 const listOr = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}`);
+/** "Jolt or Bolt Charge", or "Amplified and Bolt Charge" when it needs both. */
+export const needsText = (w: Waiting) => {
+  const xs = w.needs.map((n) => n.label);
+  return w.all && xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : listOr(xs);
+};
 
 const EMPOWER = /^(Empowering Rift|Well of Radiance|Ward of Dawn)$/;
 const DAMAGE: Omit<DamageGroup, 'parts'>[] = [
@@ -464,12 +487,16 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
     return { ...p, uses: r.uses, makes: r.makes, ...(fromSuper ? { fromSuper } : {}) };
   });
 
-  const made = new Set(parts.flatMap((p) => p.makes));
-  for (const r of RULES) if (satisfies(made, r.from) || KW.get(r.from)?.free) made.add(r.to);
-  // Data Compendium, Prismatic "Elemental Effects": equipping any Strand ability or aspect lets you
-  // make Tangles, and any Arc one lets you become Amplified (from multiple Arc kills).
-  if (ctx.abilities?.includes('strand')) made.add('tangle');
-  if (ctx.abilities?.includes('arc')) made.add('amplified');
+  const madeBy = (from: PartInfo[]) => {
+    const out = new Set(from.flatMap((p) => p.makes));
+    for (const r of RULES) if (satisfies(out, r.from) || KW.get(r.from)?.free) out.add(r.to);
+    // Data Compendium, Prismatic "Elemental Effects": equipping any Strand ability or aspect lets you
+    // make Tangles, and any Arc one lets you become Amplified (from multiple Arc kills).
+    if (ctx.abilities?.includes('strand')) out.add('tangle');
+    if (ctx.abilities?.includes('arc')) out.add('amplified');
+    return out;
+  };
+  const made = madeBy(parts);
 
   const keywords: KeywordInfo[] = KEYWORDS.filter((k) => k.id !== 'weapons')
     .map((k) => {
@@ -479,21 +506,38 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
         label: k.label,
         help: k.help,
         makers: parts.filter((p) => inGroup(p.makes)).map((p) => p.key),
-        // Orbs of Power are always around (any masterworked weapon makes them), so their rules always count.
-        sources: RULES.filter((r) => r.to === k.id && (r.from === 'orb' || satisfies(made, r.from))).map((r) => r.from),
+        // Orbs of Power count only when something makes them: weapons don't on their own (Jason, 2026.12.23).
+        sources: RULES.filter((r) => r.to === k.id && satisfies(made, r.from)).map((r) => r.from),
         users: parts.filter((p) => p.uses.includes(k.id)).map((p) => p.key),
       };
     })
-    .filter((k) => (k.makers.length || k.sources.length) && k.users.length)
+    // A part can't feed itself, so something only one part both makes and uses is not a link.
+    .filter((k) => k.users.length && (k.sources.length || k.makers.some((m) => k.users.some((u) => u !== m))))
     // Orbs of Power feed the most, so they lead.
     .sort((a, b) => Number(b.id === 'orb') - Number(a.id === 'orb'));
 
-  const missing = KEYWORDS.filter((k) => !k.free)
-    .map((k) => ({ id: k.id, label: k.label, users: parts.filter((p) => p.uses.includes(k.id)).map((p) => p.key) }))
-    .filter((m) => m.users.length && !satisfies(made, m.id));
-
   const labels = Object.fromEntries(KEYWORDS.map((k) => [k.id, { label: k.label, help: k.help }]));
   const deadParts = new Set(inactive.filter((i) => i.dead).map((i) => i.part));
+
+  // Any one way in is enough, unless a confirmed row says the part needs them all. A part can't feed
+  // itself, and a part that does nothing here can't feed another.
+  const waiting = new Map<string, Waiting>();
+  for (const p of parts) {
+    const needs = KEYWORDS.filter((k) => !k.free && p.uses.includes(k.id));
+    // A part that does nothing here has its own line already (see `inactive`).
+    if (!needs.length || deadParts.has(p.key)) continue;
+    const fed = madeBy(parts.filter((o) => o.key !== p.key && !deadParts.has(o.key)));
+    const row = interactionFor(p.name);
+    const all = !!row?.needsAll;
+    const unfed = needs.filter((k) => !satisfies(fed, k.id));
+    if (all ? !unfed.length : unfed.length < needs.length) continue;
+    const key = `${!!row}|${all}|${unfed.map((k) => k.id).join()}`;
+    const w = waiting.get(key) ?? { needs: unfed.map((k) => ({ id: k.id, label: k.label })), all, users: [], confirmed: !!row };
+    w.users.push(p.key);
+    waiting.set(key, w);
+  }
+  const missing = [...waiting.values()];
+
   const textOf = new Map([...byKey.values()].map((p) => [p.key, clean(p.text)]));
   const damage = DAMAGE.map((d) => ({
     ...d,

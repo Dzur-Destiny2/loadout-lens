@@ -16,6 +16,8 @@ export interface Interaction {
   makes: string[];
   /** Keyword ids it needs or is triggered by. Replaces what the reader found. */
   uses: string[];
+  /** It needs everything in `uses` at once. Without this, any one of them is enough. */
+  needsAll?: true;
   /**
    * What happens only while your Super is active. Kept out of "What feeds what" and the loops,
    * and shown in its own "While your Super is active" section.
@@ -88,6 +90,7 @@ export const INTERACTIONS: Interaction[] = [
     // Its melee-hit reload boost is a small detail, so it is not a link.
     makes: [],
     uses: ['amplified', 'boltCharge'],
+    needsAll: true,
     source: 'Jason, 2026.12.20',
   },
   {
