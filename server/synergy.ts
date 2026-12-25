@@ -1,5 +1,5 @@
 import { ELEMENT_LABEL, STAT_KEYS, STAT_LABEL, type Element, type StatKey } from './manifest.js';
-import { interactionFor, superExoticFor } from './interactions.js';
+import { interactionFor, NO_GRENADE, superExoticFor } from './interactions.js';
 
 /**
  * Reads Bungie's own perk text and works out what each part of a setup needs and what it
@@ -41,6 +41,8 @@ export interface Context {
   grenade?: { name: string; element?: Element; /** Prismatic: the Transcendence grenade swapped in while Transcendent. */ transcendence?: { name: string; elements: Element[] } };
   /** Elements of the equipped weapons. Leave out when the weapons are not all known. */
   weapons?: Element[];
+  /** Types of the equipped weapons, as perks name them (see weaponType). Leave out when not all known. */
+  weaponTypes?: string[];
   /** Elements of the equipped grenade, melee, Super and aspects (Prismatic ones by their home subclass). */
   abilities?: Element[];
   /** Lowercase first words of every "X Grenade" in the game, for lists like "Arc Flux, Magnetic, and Fusion Grenades". */
@@ -57,8 +59,10 @@ export interface Context {
 export interface Inactive {
   part: string;
   what: 'grenade' | 'weapon' | 'super';
-  /** What it works with, e.g. ["Void", "Arc"] or ["Magnetic", "Fusion"]. */
+  /** What it works with, e.g. ["Void", "Arc"], ["Magnetic", "Fusion"] or, with `types`, ["Grenade Launcher"]. */
   wants: string[];
+  /** `wants` are weapon types, not elements. */
+  types?: true;
   reason: string;
   /** Nothing useful is left: the whole part does nothing here. */
   dead: boolean;
@@ -115,6 +119,8 @@ export interface Synergy {
   superActive: { part: string; text: string }[];
   /** Exotics that pair well with a part (confirmed list), and which of them are equipped. */
   pairs: { part: string; with: string[]; have: string[] }[];
+  /** Things worth telling about a part that aren't links (confirmed list, and what still works with Grapple). */
+  notes: { part: string; text: string }[];
 }
 
 interface Keyword {
@@ -133,6 +139,20 @@ const DEBUFFS = ['scorch', 'jolt', 'blind', 'weaken', 'suppress', 'volatile', 's
 const DARKNESS_DEBUFFS = ['slow', 'freeze', 'shatter', 'unravel', 'sever', 'suspend'];
 // Volatile Rounds and Unraveling Rounds are not here: they put a debuff on the target, not a buff on you (Jason, 2026.12.23).
 const BUFFS = ['amplified', 'boltCharge', 'radiant', 'restoration', 'cure', 'wovenMail', 'frostArmor', 'overshield', 'invisibility', 'devour'];
+/** The element of each buff and debuff, as in Bungie's keyword list. */
+const EFFECT_ELEMENT: Record<string, Element> = {
+  amplified: 'arc', boltCharge: 'arc', jolt: 'arc', blind: 'arc',
+  radiant: 'solar', restoration: 'solar', cure: 'solar', scorch: 'solar',
+  overshield: 'void', invisibility: 'void', devour: 'void', weaken: 'void', suppress: 'void', volatile: 'void',
+  frostArmor: 'stasis', slow: 'stasis', freeze: 'stasis', shatter: 'stasis',
+  wovenMail: 'strand', unravel: 'strand', sever: 'strand', suspend: 'strand',
+};
+const ofElement = (ids: string[], ...els: Element[]) => ids.filter((i) => els.includes(EFFECT_ELEMENT[i]));
+/** "While you have a Void elemental buff", "Arc debuffed targets": only that element's effects count, not any buff. */
+const ELEMENT_EFFECTS: Keyword[] = (Object.entries(ELEMENT_LABEL) as [Element, string][]).filter(([el]) => ofElement(BUFFS, el).length).flatMap(([el, label]) => [
+  { id: `${el}Buff`, label: `${label} buffs`, re: new RegExp(`\\b${el} (?:elemental )?buffs?`, 'g'), help: `Any ${label} effect that helps you.`, members: ofElement(BUFFS, el) },
+  { id: `${el}Debuff`, label: `${label} debuffs`, re: new RegExp(`\\b${el} (?:elemental )?debuff(?:s|ed)?`, 'g'), help: `Any ${label} effect on enemies.`, members: ofElement(DEBUFFS, el) },
+]);
 const PICKUPS = ['ionicTrace', 'firesprite', 'voidBreach', 'stasisShard', 'tangle'];
 
 /** Order matters: longer phrases are matched (and blanked out) before the words inside them. */
@@ -150,8 +170,10 @@ const KEYWORDS: Keyword[] = [
   { id: 'firesprite', label: 'Firesprites', re: /firesprites?/g, help: 'Solar pickup that gives grenade energy.' },
   { id: 'elementalPickup', label: 'Elemental pickups', re: /elemental pickups?/g, help: 'Firesprites, Void Breaches, Ionic Traces, Stasis Shards and Tangles.', members: PICKUPS },
   { id: 'orb', label: 'Orbs of Power', re: /orbs? of power/g, help: 'Small glowing pickups. They give Super energy, and many mods trigger when you pick one up.' },
-  { id: 'darknessDebuff', label: 'Darkness debuffs', re: /darkness debuffs?/g, help: 'Stasis and Strand effects on enemies: slow, freeze, sever, suspend, unravel.', members: DARKNESS_DEBUFFS },
-  { id: 'elementalBuff', label: 'Elemental buffs', re: /elemental buffs?|arc, solar, or void buff/g, help: 'Any subclass buff on you: Radiant, Amplified, Woven Mail, Frost Armor, Restoration, Overshield and so on.', members: BUFFS },
+  { id: 'darknessDebuff', label: 'Darkness debuffs', re: /darkness debuffs?|(?:stasis|strand) (?:or|and) (?:stasis|strand) debuff(?:s|ed)?/g, help: 'Stasis and Strand effects on enemies: slow, freeze, sever, suspend, unravel.', members: DARKNESS_DEBUFFS },
+  { id: 'lightBuff', label: 'Arc, Solar or Void buffs', re: /arc, solar, or void buffs?/g, help: 'Radiant, Restoration, Amplified, Bolt Charge, Devour, Invisibility and Overshield.', members: ofElement(BUFFS, 'arc', 'solar', 'void') },
+  ...ELEMENT_EFFECTS,
+  { id: 'elementalBuff', label: 'Elemental buffs', re: /elemental buffs?/g, help: 'Any subclass buff on you: Radiant, Amplified, Woven Mail, Frost Armor, Restoration, Overshield and so on.', members: BUFFS },
   { id: 'elementalDebuff', label: 'Elemental debuffs', re: /elemental debuffs?|debuffs?/g, help: 'Any subclass effect on enemies: scorch, jolt, weaken, slow, sever and so on.', members: DEBUFFS },
   { id: 'transcendence', label: 'Transcendence', re: /transcenden\w*/g, help: 'Prismatic: a powered-up state with stronger abilities, charged by Light and Darkness kills.', free: true },
   { id: 'classAbility', label: 'Class ability', re: /class abilit(?:y|ies)|\brifts?\b|\bbarricades?\b|\bdodg(?:e|es|ing)\b/g, help: 'Your Rift, Barricade or Dodge.', free: true, ability: true },
@@ -232,9 +254,8 @@ function keywordsIn(region: string): string[] {
   return found;
 }
 
-function readSentence(sentence: string): { uses: string[]; makes: string[] } {
-  const uses: string[] = [];
-  const makes: string[] = [];
+/** The part of a sentence that sets it off, and what then happens. No result: the sentence has no verb we know. */
+function halvesOf(sentence: string): { trigger: string; result?: string } {
   let trigger = '';
   let result = '';
 
@@ -253,7 +274,7 @@ function readSentence(sentence: string): { uses: string[]; makes: string[] } {
     }
     const passive = sentence.search(PASSIVE);
     if (passive >= 0 && (verbAt < 0 || passive < verbAt)) verbAt = passive;
-    if (verbAt < 0) return { uses: keywordsIn(sentence), makes };
+    if (verbAt < 0) return { trigger: sentence };
     trigger = sentence.slice(0, verbAt);
     result = sentence.slice(verbAt);
     const c = result.match(CONNECTOR);
@@ -262,8 +283,14 @@ function readSentence(sentence: string): { uses: string[]; makes: string[] } {
       result = result.slice(0, c.index);
     }
   }
+  return { trigger, result };
+}
 
-  uses.push(...keywordsIn(trigger));
+function readSentence(sentence: string): { uses: string[]; makes: string[] } {
+  const { trigger, result } = halvesOf(sentence);
+  const uses: string[] = keywordsIn(trigger);
+  const makes: string[] = [];
+  if (result === undefined) return { uses, makes };
   const spends = /consum|spend|expend/.test(result);
   for (const k of keywordsIn(result)) {
     const kw = KW.get(k)!;
@@ -296,13 +323,18 @@ export function makesOf(name: string, text: string): { makes: string[]; confirme
   return known ? { makes: known.makes, confirmed: true } : { makes: read(text).makes, confirmed: false };
 }
 
-type Gate = (clause: string) => { what: 'grenade' | 'weapon' | 'super'; wants: string[] } | null;
+interface Off { what: 'grenade' | 'weapon' | 'super'; wants: string[]; types?: true }
+type Gate = (clause: string) => Off | null;
 
-export function read(text: string, gate?: Gate): { uses: string[]; makes: string[]; stats: StatKey[]; off: { what: 'grenade' | 'weapon' | 'super'; wants: string[] }[]; activeMakes: number; live: number } {
+/** "This shockwave can stun ...", "While active, ...": says more about the sentence before it, so it goes off with it. */
+const FOLLOWS = /^\s*(?:this|these|while active|strong against|awards bonus progress)\b/;
+
+export function read(text: string, gate?: Gate): { uses: string[]; makes: string[]; stats: StatKey[]; off: Off[]; activeMakes: number; live: number } {
   const t = clean(text);
   const uses = new Set<string>();
   const makes = new Set<string>();
-  const off: { what: 'grenade' | 'weapon' | 'super'; wants: string[] }[] = [];
+  const off: Off[] = [];
+  let wasOff = false;
   let activeMakes = 0;
   /** Sentences (or halves) that are not switched off. */
   let live = 0;
@@ -313,10 +345,12 @@ export function read(text: string, gate?: Gate): { uses: string[]; makes: string
     const clauses = gate && halves.length > 1 && halves.every((c) => gate(c) || /grenades?|weapons?/.test(c)) ? halves : [sentence];
     for (const clause of clauses) {
       const g = gate?.(clause);
-      if (g) {
-        off.push(g);
+      if (g) off.push(g);
+      if (g || (wasOff && FOLLOWS.test(clause))) {
+        wasOff = true;
         continue;
       }
+      if (clause.trim()) wasOff = false;
       if (clause.trim()) live++;
       const r = readSentence(clause.trim());
       r.uses.forEach((k) => uses.add(k));
@@ -357,6 +391,60 @@ function namedGrenades(clause: string, stems: Set<string>): string[] {
   return out;
 }
 
+// ---------- Weapon types ("Final blows with Machine Guns ...")
+
+/** Longer names first: they are blanked before the names inside them. */
+const WEAPON_TYPES = [
+  'Linear Fusion Rifle', 'Auto Rifle', 'Bow', 'Fusion Rifle', 'Glaive', 'Grenade Launcher', 'Hand Cannon', 'Machine Gun',
+  'Pulse Rifle', 'Rocket Launcher', 'Scout Rifle', 'Shotgun', 'Sidearm', 'Sniper Rifle', 'Submachine Gun', 'Sword', 'Trace Rifle',
+];
+const TYPE_RE = WEAPON_TYPES.map((name) => ({ name, re: new RegExp(`\\b${name === 'Sniper Rifle' ? 'sniper(?: rifle)?' : name.toLowerCase()}s?\\b(?: melee\\b)?`, 'g') }));
+
+/** A weapon's type the way perks write it: Bungie calls the weapon a "Combat Bow" and perks say "Bow". */
+export const weaponType = (typeName: string) => (typeName === 'Combat Bow' ? 'Bow' : typeName);
+
+/** Weapon types a text names ("Your Hand Cannons ..." -> ["Hand Cannon"]), and the text with each one blanked to "#". */
+export function typesIn(text: string): { types: string[]; rest: string } {
+  let rest = text.toLowerCase();
+  const types: string[] = [];
+  for (const { name, re } of TYPE_RE) {
+    const next = rest.replace(re, '#');
+    if (next !== rest) types.push(name);
+    rest = next;
+  }
+  return { types, rest };
+}
+
+/** Anything besides a weapon type that a perk can work with. */
+const OTHER_WAY = /\b(?:melee|grenades?|abilit(?:y|ies)|finishers?|supers?|weapons?)\b/;
+
+/**
+ * The weapon types a sentence can't do without. None when there is another way in ("melee and Sword hits weaken
+ * targets") or when something else gains from it too ("your weapons handle faster; Swords charge faster").
+ */
+function neededTypes(clause: string): string[] {
+  const { trigger, result = '' } = halvesOf(clause);
+  const t = typesIn(trigger);
+  if (t.types.length) return OTHER_WAY.test(t.rest) ? [] : t.types;
+  const halves = result.split(';').map(typesIn);
+  return halves.every((h) => h.types.length && !OTHER_WAY.test(h.rest)) ? [...new Set(halves.flatMap((h) => h.types))] : [];
+}
+
+// ---------- Grapple (see NO_GRENADE)
+
+/** Needs a grenade that hits, or that you throw. */
+const GRENADE_HIT = /\b(?:damag\w*|hits?|hitting)\b[^.]*\b(?:with|from|by) (?:a |an |your )?grenades?\b|\bgrenade (?:hits?|damage|throw)|\bthrow\w* (?:a |an |your )?grenades?\b/;
+/** Is set off by a grenade kill. */
+const GRENADE_KILL = /\bgrenades? (?:final blows?|kills?)\b|\b(?:final blows?|kills?|defeat\w*)\b[^.]*\b(?:with|using) (?:a |an |your )?grenades?\b/;
+export const isGrapple = (ctx: Context) => ctx.grenade?.name === NO_GRENADE.name;
+/** How a part gets on with Grapple: 'hit' does nothing, 'kill' only works through the melee, the rest isn't affected. */
+export function withGrapple(text: string): 'hit' | 'kill' | undefined {
+  const t = clean(text);
+  return GRENADE_KILL.test(t) ? 'kill' : GRENADE_HIT.test(t) ? 'hit' : undefined;
+}
+export const grappleNote = (name: string) =>
+  `With ${NO_GRENADE.name} you have no normal grenade. ${NO_GRENADE.seen.includes(name) ? 'A kill with the melee right after grappling still sets this off.' : 'A kill with the melee right after grappling may still set this off (not checked in game yet).'}`;
+
 function makeGate(ctx: Context, kind: string): Gate | undefined {
   const stems = new Set(ctx.grenadeStems ?? []);
   const myStem = ctx.grenade?.name.toLowerCase().replace(/ grenade$/, '');
@@ -366,8 +454,15 @@ function makeGate(ctx: Context, kind: string): Gate | undefined {
   const checkWeapon = ctx.weapons && kind !== 'Exotic weapon' && kind !== 'Weapon perk' && kind !== 'Super';
   // "While you have a Solar Super equipped" (Khepri's Horn, Hoarfrost-Z, ...): needs that Super.
   const checkSuper = !!ctx.superElement && kind !== 'Super';
-  if (!checkGrenade && !checkWeapon && !checkSuper) return undefined;
+  // Artifact perks are picked for the weapons you use. Exotics that name a type are for the tables.
+  const checkType = !!ctx.weaponTypes && kind === 'Artifact perk';
+  if (!checkGrenade && !checkWeapon && !checkSuper && !checkType) return undefined;
   return (clause) => {
+    if (checkType) {
+      const types = neededTypes(clause);
+      if (types.length && !types.some((t) => ctx.weaponTypes!.includes(t))) return { what: 'weapon', wants: types, types: true };
+    }
+    if (checkGrenade && isGrapple(ctx) && GRENADE_HIT.test(clause) && !GRENADE_KILL.test(clause)) return { what: 'grenade', wants: [] };
     if (checkSuper) {
       const m = SUPER_NEEDS.exec(clause);
       const wants: string[] = m ? m[1].match(new RegExp(EL, 'g')) ?? [] : [];
@@ -417,6 +512,9 @@ export function satisfies(made: Set<string>, need: string): boolean {
   return false;
 }
 
+/** How many sentences of a part do nothing with this grenade, weapons and Super. */
+export const offCount = (part: { text: string; kind: string }, ctx: Context) => read(part.text, makeGate(ctx, part.kind)).off.length;
+
 export function analyze(input: Part[], ctx: Context = {}): Synergy {
   // Merge duplicates (the same mod on two pieces).
   const byKey = new Map<string, Part>();
@@ -428,11 +526,15 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
   const statLinks = new Map<StatKey, string[]>();
   const inactive: Inactive[] = [];
   const superActive: Synergy['superActive'] = [];
+  const notes: Synergy['notes'] = [];
   const parts: PartInfo[] = [...byKey.values()].map(({ text, ...p }) => {
     const r = read(text, makeGate(ctx, p.kind));
-    if (r.off.length) {
-      const what = r.off[0].what;
-      const wants = [...new Set(r.off.filter((o) => o.what === what).flatMap((o) => o.wants))];
+    let deadHere = false;
+    // A perk that names a weapon type only gets a line when nothing is left of it: the rest is small print.
+    const offs = r.live === 0 ? r.off : r.off.filter((o) => !o.types);
+    if (offs.length) {
+      const { what, types } = offs[0];
+      const wants = [...new Set(offs.filter((o) => o.what === what && o.types === types).flatMap((o) => o.wants))];
       const named = what === 'grenade' && !wants.some((w) => (ELEMENT_LABEL as Record<string, string>)[w.toLowerCase()]);
       const have = what === 'super'
         ? `${ctx.whose === 'build' ? 'the build\'s Super is' : 'yours is'} ${ELEMENT_LABEL[ctx.superElement!]}`
@@ -441,13 +543,19 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
         : `none of ${ctx.whose === 'build' ? 'the build\'s' : 'your'} weapons are ${listOr(wants)}`;
       // A Super gate: only say "Works only with" when every sentence needs that Super (Vesper of Radius's
       // shockwaves work with any Super; only their blind needs an Arc one).
-      const dead = what === 'super' ? r.live === 0 : r.activeMakes === 0;
+      const dead = what === 'super' || types ? r.live === 0 : r.activeMakes === 0;
+      deadHere = dead;
       inactive.push({
         part: p.key,
         what,
         wants,
+        ...(types ? { types } : {}),
         dead,
-        reason: what === 'super'
+        reason: types
+          ? `It needs ${/^[AEIOU]/.test(wants[0]) ? 'an' : 'a'} ${listOr(wants)}, and ${ctx.whose === 'build' ? 'the build has' : 'you have'} none equipped.`
+          : what === 'grenade' && !wants.length
+          ? `It needs a grenade that hits enemies. ${NO_GRENADE.name} doesn't count as one.`
+          : what === 'super'
           ? `${dead ? 'Works' : 'Part of it works'} only with ${/^[AEIOU]/.test(listOr(wants)) ? 'an' : 'a'} ${listOr(wants)} Super equipped, and ${have}.`
           : `${dead ? 'Works' : 'Part of it works'} only with ${named ? `${listOr(wants)} Grenades` : `${listOr(wants)} ${what}s`}, and ${have}.`,
       });
@@ -478,7 +586,18 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
     if (known) {
       r.uses = [...known.uses];
       r.makes = [...known.makes];
+      if (known.note) notes.push({ part: p.key, text: known.note });
       if (known.superOnly) superActive.push({ part: p.key, text: known.superOnly });
+    }
+    // It does nothing here, so it feeds nothing: no loops or links through it.
+    if (deadHere) {
+      r.uses = [];
+      r.makes = [];
+    }
+    // A grenade-kill part works through the melee you get after grappling, not through your grenade.
+    if (isGrapple(ctx) && p.kind !== 'Grenade' && p.kind !== 'Super' && r.uses.includes('grenade') && withGrapple(text) === 'kill') {
+      r.uses = [...new Set(r.uses.map((u) => (u === 'grenade' ? 'melee' : u)))];
+      notes.push({ part: p.key, text: grappleNote(p.name) });
     }
     const changesSuper = p.kind === 'Exotic armor' ? superExoticFor(p.name) : undefined;
     if (changesSuper) superActive.push({ part: p.key, text: changesSuper.superOnly });
@@ -529,8 +648,10 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
     const fed = madeBy(parts.filter((o) => o.key !== p.key && !deadParts.has(o.key)));
     const row = interactionFor(p.name);
     const all = !!row?.needsAll;
-    const unfed = needs.filter((k) => !satisfies(fed, k.id));
-    if (all ? !unfed.length : unfed.length < needs.length) continue;
+    const hungry = needs.filter((k) => !satisfies(fed, k.id));
+    if (all ? !hungry.length : hungry.length < needs.length) continue;
+    // "Void buffs" already covers Overshield, so don't list both.
+    const unfed = all ? hungry : hungry.filter((k) => !hungry.some((g) => g.members?.includes(k.id)));
     const key = `${!!row}|${all}|${unfed.map((k) => k.id).join()}`;
     const w = waiting.get(key) ?? { needs: unfed.map((k) => ({ id: k.id, label: k.label })), all, users: [], confirmed: !!row };
     w.users.push(p.key);
@@ -555,7 +676,7 @@ export function analyze(input: Part[], ctx: Context = {}): Synergy {
     const w = interactionFor(p.name)?.pairsWith;
     return w?.length ? [{ part: p.key, with: w, have: w.filter((n) => haveNames.has(n)) }] : [];
   });
-  return { parts, keywords, loops: findLoops(parts), missing, stats: [...statLinks].map(([stat, ps]) => ({ stat, parts: ps })), labels, inactive, damage, superActive, pairs };
+  return { parts, keywords, loops: findLoops(parts, startable(parts, ctx)), missing, stats: [...statLinks].map(([stat, ps]) => ({ stat, parts: ps })), labels, inactive, damage, superActive, pairs, notes };
 }
 
 const SUPER_ELEMENT = /super's element|element of your equipped super/i;
@@ -569,8 +690,27 @@ function byElementLines(text: string): Map<Element, string[]> {
   return out;
 }
 
-/** Cycles of 2-4 steps through the producer/consumer graph: the build's engine. */
-function findLoops(parts: PartInfo[]): Synergy['loops'] {
+/**
+ * Everything the setup can get going from a standing start: from your abilities and guns, step by step. Two
+ * perks that only feed each other (one needs Weaken to give Devour, the other needs Devour to Weaken) aren't in it.
+ */
+function startable(parts: PartInfo[], ctx: Context): Set<string> {
+  const have = new Set(KEYWORDS.filter((k) => k.free).map((k) => k.id));
+  if (ctx.abilities?.includes('strand')) have.add('tangle');
+  if (ctx.abilities?.includes('arc')) have.add('amplified');
+  for (let size = -1; size !== have.size; ) {
+    size = have.size;
+    for (const p of parts) {
+      const met = (u: string) => satisfies(have, u);
+      if (!p.uses.length || (interactionFor(p.name)?.needsAll ? p.uses.every(met) : p.uses.some(met))) p.makes.forEach((k) => have.add(k));
+    }
+    for (const r of RULES) if (satisfies(have, r.from)) have.add(r.to);
+  }
+  return have;
+}
+
+/** Cycles of 2-4 steps through the producer/consumer graph: the build's engine. Only ones something can start. */
+function findLoops(parts: PartInfo[], start: Set<string>): Synergy['loops'] {
   // Edge from what a part uses to what it makes. "Any ability" is used by every ability.
   const edges = new Map<string, LoopStep>();
   const add = (from: string, to: string, part?: string, rule?: string) => {
@@ -610,6 +750,7 @@ function findLoops(parts: PartInfo[]): Synergy['loops'] {
   };
   for (const n of adj.keys()) walk(n, n, []);
   return [...out.values()]
+    .filter((steps) => steps.some((s) => satisfies(start, s.from)))
     .map((steps) => ({ steps, score: new Set(steps.flatMap((x) => x.parts)).size + steps.filter((x) => x.rule && !x.parts.length).length * 0.5 }))
     .sort((a, b) => b.score - a.score || a.steps.length - b.steps.length)
     .slice(0, 4)

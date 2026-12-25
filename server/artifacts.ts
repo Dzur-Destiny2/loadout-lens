@@ -1,4 +1,5 @@
 import { ELEMENT_LABEL, type ArtifactDef, type Element, type Manifest } from './manifest.js';
+import { weaponType } from './synergy.js';
 
 /**
  * Artifacts. Every past season's artifact can be equipped, and each one is made for certain
@@ -40,6 +41,7 @@ export interface BuildFocus {
 /** Perks that are broken in game: never suggested, and flagged when used. Keyed by name (perks have several hashes). */
 const BROKEN: Record<string, string> = {
   Riposte: 'It is broken in game right now and does nothing.',
+  'Creeping Chill': 'It does not seem to work in game right now.',
 };
 
 export function brokenReason(manifest: Manifest, hash: number): string | undefined {
@@ -65,7 +67,7 @@ export function isArtifactPerk(manifest: Manifest, hash: number): boolean {
 
 /** Score each artifact against the build, best first. The subclass counts most, then weapon types. */
 export function rankArtifacts(manifest: Manifest, focus: BuildFocus): ArtifactFit[] {
-  const types = new Set(focus.weaponTypes.map((t) => t.toLowerCase()));
+  const types = new Set(focus.weaponTypes.map((t) => weaponType(t).toLowerCase()));
   const elements = new Set(focus.weaponElements);
   return (manifest.artifacts ?? [])
     .map((a) => {

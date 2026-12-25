@@ -14,7 +14,7 @@ interface PieceRow { upgradeLevel: number;
 }
 interface Result { totals: Record<StatKey, number>; baseTotals: Record<StatKey, number>; moves: number; setsMet: boolean; combosChecked: number; pieceRows: PieceRow[] }
 interface HowToGet { source?: string; dbUrl: string; guideUrl: string }
-interface Tile { hash: number; name: string; icon: string; effect?: string; energy?: number; done: boolean; label?: string; replaces?: string; link?: string; insight?: string[] }
+interface Tile { hash: number; name: string; icon: string; effect?: string; energy?: number; done: boolean; label?: string; replaces?: string; link?: string; insight?: string[]; copies?: string }
 interface SynPart { key: string; hash: number; name: string; icon: string; kind: string; count: number; link?: string; uses: string[]; makes: string[]; fromSuper?: boolean }
 interface Synergy {
   parts: SynPart[];
@@ -27,8 +27,9 @@ interface Synergy {
   damage: { id: 'empower' | 'debuff' | 'surge'; label: string; help: string; parts: string[] }[];
   superActive?: { part: string; text: string }[];
   pairs?: { part: string; with: string[]; have: string[] }[];
+  notes?: { part: string; text: string }[];
 }
-interface TileLite { hash: number; name: string; icon: string; effect?: string; label?: string; energy?: number; link?: string; insight?: string[] }
+interface TileLite { hash: number; name: string; icon: string; effect?: string; label?: string; energy?: number; link?: string; insight?: string[]; copies?: string }
 interface ArtifactFit { hash: number; name: string; icon: string; elements: string[]; weapons: string[]; score: number; matches: string[] }
 interface Checkup {
   character: { id: string; className: string; light: number };
@@ -543,6 +544,10 @@ function renderSynergy(s: Synergy, title: string, intro: string) {
       ? h('div', {}, h('h3', {}, 'The engine'), h('p', { className: 'small muted' }, 'These loops keep themselves going: each step pays for the next.'), ...loops)
       : h('p', { className: 'small muted' }, 'No self-feeding loop found. The pieces still work, but each one needs its own trigger.'),
     feeds.length ? h('div', {}, h('h3', {}, 'What feeds what'), h('div', { className: 'feeds' }, ...feeds)) : null,
+    s.notes?.length
+      ? h('div', {}, h('h3', {}, 'Worth knowing'),
+          ...s.notes.map((x) => h('div', { className: 'feed-row' }, partChip(part(x.part)), h('span', { className: 'small' }, x.text))))
+      : null,
     s.superActive?.length
       ? h('div', {}, h('h3', {}, 'While your Super is active'),
           h('p', { className: 'small muted' }, 'These only last while your Super is up, so they are not part of the loops above.'),
@@ -765,6 +770,7 @@ function tileEl(t: Tile) {
       t.label ? h('div', { className: 'tile-label' }, t.label) : null,
       h('div', { className: 'tile-name' }, t.name),
       t.effect ? h('div', { className: 'tile-effect', title: cleanText(t.effect) }, cleanText(t.effect)) : null,
+      t.copies ? h('div', { className: 'tile-copies' }, h('strong', {}, 'More than one: '), t.copies) : null,
       t.insight?.length ? insightEl(t.insight) : null,
       t.link ? h('a', { className: 'tile-link', href: t.link, target: '_blank', rel: 'noopener', title: 'Exact numbers in the Destiny Data Compendium' }, 'Numbers ↗') : null,
       t.done ? h('div', { className: 'tile-status ok' }, 'Already set') : t.replaces ? h('div', { className: 'tile-status' }, `Replaces: ${t.replaces}`) : null,
