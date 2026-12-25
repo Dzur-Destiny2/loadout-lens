@@ -32,4 +32,6 @@ label or an `@claude` comment).
   `manifest.ts` (game data), `profile.ts` (player's gear), `dim.ts` (build links), `optimizer.ts`,
   `compare.ts`, `guide.ts`, `apply.ts` (preview + apply), `synergy.ts` + `parts.ts` + `checkup.ts`
   (how a setup works and suggestions).
-- `src/`: the page (`main.ts`, `style.css`), built with Vite.
+- `src/`: the page (`main.ts`, `style.css`), built with Vite. Journeys: `journeys.ts` (page), `journey-format.ts`
+  (format and rules).
+- `content/journeys/`: one JSON file per guided walkthrough, confirmed by the owner. Read its README first.

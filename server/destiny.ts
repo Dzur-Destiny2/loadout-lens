@@ -17,6 +17,7 @@ interface ProfileResponse {
   profile?: {
     data?: {
       userInfo: { bungieGlobalDisplayName?: string; bungieGlobalDisplayNameCode?: number; displayName: string };
+      currentGuardianRank?: number;
     };
   };
   characters?: {
@@ -53,6 +54,8 @@ export interface Account {
   membershipType: number;
   membershipId: string;
   characters: Character[];
+  /** For Journeys. Undefined when Bungie leaves it out. */
+  guardianRank?: number;
 }
 
 /** With cross save on, only one membership is the "real" one. Pick that. */
@@ -102,5 +105,6 @@ export async function getAccount(): Promise<Account> {
     membershipType: m.membershipType,
     membershipId: m.membershipId,
     characters,
+    guardianRank: profile.profile?.data?.currentGuardianRank,
   };
 }
