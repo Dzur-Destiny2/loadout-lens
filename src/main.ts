@@ -1,6 +1,7 @@
 import { playClip, type ClipMod } from './clips.js';
 import { saveLoadoutClip, socketClip, tradeClip } from './gearclips.js';
 import { GROUP_LINKS, HOWTOS, type Samples } from './howto.js';
+import { hasJourneys, openJourneys } from './journeys.js';
 
 // ---------- Types (mirror server/compare.ts) ----------
 type StatKey = 'weapons' | 'health' | 'class' | 'grenade' | 'super' | 'melee';
@@ -113,6 +114,13 @@ function timeAgo(iso: string): string {
 // ---------- Signed out ----------
 function renderSignedOut(): void {
   user.replaceChildren();
+  const journeysView = h('div', { hidden: true });
+  const tabJourneys = h('button', { className: 'mode-tab', type: 'button' }, '🧭 Journeys');
+  tabJourneys.addEventListener('click', () => {
+    journeysView.hidden = !journeysView.hidden;
+    tabJourneys.classList.toggle('active', !journeysView.hidden);
+    if (!journeysView.hidden) openJourneys(journeysView);
+  });
   app.replaceChildren(
     h('section', { className: 'card intro' },
       h('h2', {}, 'Build any Destiny 2 build from the gear you already have'),
@@ -124,7 +132,8 @@ function renderSignedOut(): void {
       h('p', { className: 'muted' }, 'Sign in with your Bungie account so Loadout Lens can see your characters, gear and vault. It does not change anything unless you ask it to.'),
       h('a', { className: 'button', href: '/auth/login' }, 'Sign in with Bungie'),
     ),
-    h('nav', { className: 'mode-tabs' }, howToTab()),
+    h('nav', { className: 'mode-tabs' }, hasJourneys && tabJourneys, howToTab()),
+    journeysView,
   );
 }
 
@@ -165,19 +174,25 @@ function renderAccount(acc: AccountResponse): void {
 
   const buildView = h('div', {});
   const checkView = h('div', {});
+  const journeysView = h('div', {});
   const tabBuild = h('button', { className: 'mode-tab' }, '📋 Follow a build');
   const tabCheck = h('button', { className: 'mode-tab' }, '🩺 Check my setup');
-  const setMode = (m: 'build' | 'check') => {
+  const tabJourneys = h('button', { className: 'mode-tab' }, '🧭 Journeys');
+  const setMode = (m: 'build' | 'check' | 'journeys') => {
     localStorage.setItem('mode', m);
     tabBuild.classList.toggle('active', m === 'build');
     tabCheck.classList.toggle('active', m === 'check');
+    tabJourneys.classList.toggle('active', m === 'journeys');
     buildView.hidden = m !== 'build';
     checkView.hidden = m !== 'check';
+    journeysView.hidden = m !== 'journeys';
+    if (m === 'journeys') openJourneys(journeysView);
     if (m === 'check' && !checkView.childElementCount) runCheckup(checkView);
     if (m === 'build' && currentLink && !compareOut.childElementCount) runCompare();
   };
   tabBuild.addEventListener('click', () => setMode('build'));
   tabCheck.addEventListener('click', () => setMode('check'));
+  tabJourneys.addEventListener('click', () => setMode('journeys'));
 
   buildView.append(
     h('section', { className: 'card' },
@@ -200,11 +215,13 @@ function renderAccount(acc: AccountResponse): void {
         return card;
       }),
     ),
-    h('nav', { className: 'mode-tabs' }, tabBuild, tabCheck, howToTab()),
+    h('nav', { className: 'mode-tabs' }, tabBuild, tabCheck, hasJourneys && tabJourneys, howToTab()),
     buildView,
     checkView,
+    journeysView,
   );
-  setMode(localStorage.getItem('mode') === 'check' ? 'check' : 'build');
+  const last = localStorage.getItem('mode');
+  setMode(last === 'check' || (last === 'journeys' && hasJourneys) ? last : 'build');
 }
 
 async function runCompare(refresh = false): Promise<void> {
