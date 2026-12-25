@@ -25,6 +25,8 @@ export interface Interaction {
   superOnly?: string;
   /** Exotics that pair well with it, by in-game name ("Spirit of ..." for an exotic class item perk). */
   pairsWith?: string[];
+  /** Something worth telling the player that isn't a link between parts. Shown under "Worth knowing". */
+  note?: string;
   /** Who confirmed it and when. */
   source: string;
 }
@@ -73,7 +75,8 @@ export const INTERACTIONS: Interaction[] = [
     // Spends class ability energy in the air: jolts targets and makes you and nearby allies Amplified.
     makes: ['jolt', 'amplified'],
     uses: ['classAbility'],
-    source: 'Jason, 2026.12.20',
+    note: 'Makes you and nearby allies Amplified, and jolts targets around you. It counts as your dodge, so anything that works when you dodge goes off too.',
+    source: 'Jason, 2026.12.20 and 2026.12.23',
   },
   {
     name: 'Lightning Surge',
@@ -116,6 +119,18 @@ export const SUPER_EXOTICS: { name: string; superOnly: string; source: string }[
   { name: 'Phoenix Protocol', superOnly: 'Kills and assists while standing in your Well of Radiance give you Super energy back.', source: 'Jason, 2026.12.20' },
   { name: 'Celestial Nighthawk', superOnly: 'Golden Gun fires one big shot. Targets it kills explode and give you Super energy back.', source: 'Jason, 2026.12.20' },
   { name: 'Orpheus Rig', superOnly: 'Moebius Quiver gets one more shot.', source: 'Jason, 2026.12.20' },
+];
+
+/**
+ * Grapple is no grenade: it doesn't hit enemies, and you don't throw it. The one exception is a kill with
+ * the melee you get right after grappling, which counts as a grenade kill (and as a charged melee).
+ * `seen`: the parts Jason has watched do this in game. For the rest the app says it isn't checked yet.
+ */
+export const NO_GRENADE = { name: 'Grapple', seen: ['Firepower', 'Ashes to Assets'], source: 'Jason, 2026.12.23' };
+
+/** Mods that always come before another one when both would fit. */
+export const RANKS_ABOVE: { mod: string; above: string; source: string }[] = [
+  { mod: 'Better Already', above: 'Recuperation', source: 'Jason, 2026.12.23' },
 ];
 
 const byName = new Map(INTERACTIONS.map((i) => [i.name, i]));

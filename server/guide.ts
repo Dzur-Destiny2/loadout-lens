@@ -28,6 +28,8 @@ export interface Tile {
   replaces?: string;
   /** Clarity's Community Insights for it, exactly as written there. */
   insight?: string[];
+  /** Armor mods: Bungie's line on whether extra copies add up. */
+  copies?: string;
 }
 
 /** One material line: "12,300 Glimmer (you have 250,000)". */
@@ -88,7 +90,7 @@ export interface Guide {
 const tile = (manifest: Manifest, hash: number, done: boolean, extra: Partial<Tile> = {}): Tile => {
   const d = manifest.items[hash];
   const isArmorMod = d?.plugCategory?.startsWith('enhancements.');
-  return { hash, name: d?.name || 'Unknown', icon: d?.icon ?? '', effect: d?.effect, energy: isArmorMod ? d?.energyCost : undefined, insight: insightFor(hash), done, ...extra };
+  return { hash, name: d?.name || 'Unknown', icon: d?.icon ?? '', effect: d?.effect, energy: isArmorMod ? d?.energyCost : undefined, copies: d?.copies, insight: insightFor(hash), done, ...extra };
 };
 
 function costLines(manifest: Manifest, inv: Inventory, list: { hash: number; count: number }[]): Cost[] {
@@ -220,7 +222,7 @@ export function buildGuide(
         energyUsed,
         energyCapacity: piece.energyCapacity,
         statSwap,
-        exotic: piece.isExotic ? exoticInfo(manifest, piece.hash) : undefined,
+        exotic: piece.isExotic ? exoticInfo(manifest, piece.hash, piece.sockets.map((s) => s.plugHash ?? 0)) : undefined,
         upgrade:
           piece.upgradeLevel < MASTERWORK_LEVEL
             ? {

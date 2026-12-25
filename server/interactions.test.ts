@@ -9,7 +9,7 @@ import type { Part } from './synergy.js';
 // and the Docker build have no keys, so give it placeholders before loading.
 for (const k of ['BUNGIE_API_KEY', 'BUNGIE_CLIENT_ID', 'BUNGIE_CLIENT_SECRET']) process.env[k] ||= 'not-used-by-this-check';
 const { INTERACTIONS } = await import('./interactions.js');
-const { analyze, makesOf, needsText } = await import('./synergy.js');
+const { analyze, makesOf, needsText, read, satisfies, weaponType } = await import('./synergy.js');
 
 /** Bungie's description of each part, as the app sees it. */
 const TEXT: Record<string, { kind: string; text: string; partName?: string }> = {
@@ -169,5 +169,70 @@ const lone = analyze([part('Lightning Surge', 1)]);
 assert.deepEqual(lone.pairs[0]?.have, [], 'Lightning Surge alone: pairings listed, none equipped');
 assert.deepEqual(analyze([part('Lightning Surge', 1), exo("Felwinter's Helm: Warlord's End", 2)]).pairs[0].have, ["Felwinter's Helm"]);
 assert.deepEqual(analyze([part('Lightning Surge', 1)], { equipped: ['Spirit of Synthoceps'] }).pairs[0].have, ['Spirit of Synthoceps']);
+
+// ---- Plain bugs (Jason, 2026.12.23 and 24) ----
+const art = (name: string, text: string, i: number): Part => ({ key: `a${i}`, hash: 200 + i, name, icon: '', kind: 'Artifact perk', text, count: 1 });
+const guns = (...weaponTypes: string[]) => ({ weaponTypes });
+const dead = (s: ReturnType<typeof analyze>, key: string) => s.inactive.find((x) => x.part === key)?.dead ?? false;
+
+// An artifact perk that needs a weapon type you don't have does nothing, whatever else its text mentions.
+const clear = art('Weakened Clear', "When using a Grenade Launcher, damaging a boss, damaging a Champion, or breaking a combatant's shield reloads your stowed weapons and weakens the combatant.", 1);
+const impacts = art('Kinetic Impacts', 'Sustained damage with a Grenade Launcher increases the reload speed of Grenade Launchers and triggers a damaging Kinetic shockwave.\n\nThis shockwave can stun [Stagger] Unstoppable Champions.', 2);
+const noGl = analyze([clear, impacts], guns('Sword', 'Sniper Rifle', 'Submachine Gun'));
+assert.ok(dead(noGl, 'a1') && dead(noGl, 'a2'), 'Weakened Clear and Kinetic Impacts do nothing without a Grenade Launcher');
+assert.match(noGl.inactive[0].reason, /needs a Grenade Launcher, and you have none equipped/);
+assert.ok(!noGl.parts[0].makes.length, 'a perk that does nothing here feeds nothing');
+assert.ok(!analyze([clear, impacts], guns('Grenade Launcher', 'Sword', 'Bow')).inactive.length, 'with one, both work');
+assert.ok(!analyze([clear, impacts]).inactive.length, 'no warning when the weapons are not all known');
+// Not when there is another way in, or something else gains too.
+const blade = art('Singularity Blade', 'While you have a Void elemental buff, melee and Sword hits weaken targets, while melee and Sword final blows create a weakening burst.', 3);
+assert.ok(!analyze([blade], guns('Bow')).inactive.length, 'Singularity Blade works with melee, no Sword needed');
+const thick = art('The Thick of It', 'Rapid final blows while surrounded grant you Armor Charge. While you are surrounded, your weapons have increased handling; Swords gain increased charge rate.', 4);
+assert.ok(!analyze([thick], guns('Bow')).inactive.length, 'The Thick of It helps any weapon');
+const press = art('Press The Advantage', "Breaking a combatant's shield grants increased weapon stability, handling, and reload speed. Swords gain increased guard resistance.", 5);
+assert.ok(!analyze([press], guns('Bow')).inactive.length, 'one line about Swords does not call off the whole perk');
+// Bungie's item type is "Combat Bow"; perks say "Bow". And "Snipers" are Sniper Rifles.
+assert.equal(weaponType('Combat Bow'), 'Bow');
+const striker = art('Semi-Auto Striker', 'If you have fewer than 2 stacks of Armor Charge, rapid precision shots with Bows, Snipers, and Scout Rifles generate an Armor Charge.', 6);
+assert.ok(!analyze([striker], guns('Sniper Rifle')).inactive.length && dead(analyze([striker], guns('Shotgun')), 'a6'), 'Semi-Auto Striker: a sniper is enough, a Shotgun is not');
+
+// A confirmed row doesn't bring a part back to life when it does nothing with this grenade.
+const soulless = analyze([part('Getaway Artist', 1)], { grenade: { name: 'Vortex Grenade', element: 'void' } });
+assert.ok(dead(soulless, 'p1') && !soulless.parts[0].makes.length, 'Getaway Artist without an Arc grenade makes nothing');
+
+// Two perks that only feed each other are not a loop until something else starts them.
+const loopA = art('A', 'Rapid final blows against weakened combatants grant you Devour.', 7);
+const loopB = art('B', 'While you have a Void elemental buff, melee and Sword hits weaken targets.', 8);
+const hasWeakenLoop = (s: ReturnType<typeof analyze>) => s.loops.some((l) => l.steps.some((x) => x.from === 'weaken'));
+assert.ok(!hasWeakenLoop(analyze([loopA, loopB])), 'nothing starts Weaken and Devour here');
+assert.ok(hasWeakenLoop(analyze([loopA, loopB, part('Feed the Void', 1)])), 'Feed the Void starts it');
+
+// "A Void elemental buff" is a Void one, not any buff, and "Arc debuffed" is an Arc debuff (a real Hunter link showed
+// loops through Frost Armor and Weaken that can't happen).
+const pain = art('Power from Pain', 'Rapid final blows against weakened combatants grant you Devour.', 9);
+const dielectric = art('Dielectric', '[Arc]Arc debuffed targets: defeating them grants Bolt Charge.', 10);
+const frost: Part = { ...pain, key: 'f', name: 'Frost', kind: 'Aspect', text: 'Defeating slowed targets grants you Frost Armor. Grenade hits slow targets.' };
+assert.ok(!hasWeakenLoop(analyze([blade, pain, dielectric, frost])), 'Frost Armor does not start Singularity Blade');
+assert.deepEqual(analyze([blade]).parts[0].uses.filter((u) => /buff/i.test(u)), ['voidBuff']);
+assert.deepEqual(read('Defeating targets afflicted with [Stasis] Stasis or [Strand] Strand debuffs grants bonus energy.').uses, ['darknessDebuff']);
+assert.ok(satisfies(new Set(['devour']), 'voidBuff') && !satisfies(new Set(['frostArmor']), 'voidBuff') && !satisfies(new Set(['weaken']), 'arcDebuff'));
+const persist = art('Echo of Persistence', 'Void buffs applied to you (Invisibility, Overshield, and Devour) have increased duration.', 11);
+assert.deepEqual(analyze([persist]).missing[0].needs.map((n) => n.label), ['Void buffs'], 'a group covers its members in the text');
+
+// Grapple is no grenade, except for kills with the melee after grappling.
+const grapple = { grenade: { name: 'Grapple', element: 'strand' as const } };
+const mod = (name: string, text: string, i: number): Part => ({ key: `m${i}`, hash: 300 + i, name, icon: '', kind: 'Armor mod', text, count: 1 });
+const GREN = [mod('Firepower', 'Your grenade final blows create Orbs of Power.', 1), mod('Ashes to Assets', 'Gain bonus Super energy on grenade kills.', 2), mod('Momentum Transfer', 'Causing damage with a grenade reduces your melee cooldown.', 3), mod('Bolstering Detonation', 'Grants class ability energy when you cause damage with a grenade.', 4), mod('Bomber', 'Reduces grenade cooldown when using your class ability.', 5)];
+const grap = analyze(GREN, grapple);
+assert.deepEqual(grap.inactive.map((x) => x.part), ['m3', 'm4'], 'with Grapple, only mods that need a grenade hit do nothing');
+assert.ok(grap.inactive.every((x) => x.dead && /Grapple doesn't count as one/.test(x.reason)));
+assert.deepEqual(grap.parts.find((p) => p.key === 'm1')!.uses, ['melee'], 'Firepower works through the melee after grappling');
+assert.deepEqual(grap.notes.map((x) => x.part), ['m1', 'm2'], 'and the page says so');
+assert.ok(grap.notes.every((x) => !/not checked/.test(x.text)), 'both were seen in game');
+assert.match(analyze([other('Echo of Instability', 1)], grapple).notes[0].text, /not checked in game yet/, 'other grenade-kill perks say it is not checked');
+assert.ok(!analyze(GREN, { grenade: { name: 'Pulse Grenade', element: 'arc' } }).inactive.length, 'a normal grenade works with all of them');
+
+// Ascension is mentioned: Amplified for you and allies, Jolts, counts as your dodge.
+assert.match(analyze([part('Ascension', 1)]).notes[0].text, /nearby allies Amplified.*jolts.*counts as your dodge/);
 
 console.log(`interactions: ${INTERACTIONS.length} confirmed rows and the exotic rules checked`);

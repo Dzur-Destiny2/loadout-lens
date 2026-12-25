@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch server/index.ts",
     "lan": "vite build && tsx server/index.ts --lan",
-    "check": "tsc --noEmit && tsx server/interactions.test.ts",
+    "check": "tsc --noEmit && tsx server/interactions.test.ts && tsx server/checkup.test.ts",
     "build": "vite build",
     "start": "tsx server/index.ts"
   },

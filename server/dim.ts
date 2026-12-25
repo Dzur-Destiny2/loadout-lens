@@ -44,6 +44,8 @@ export interface BuildItem {
   icon: string;
   isExotic: boolean;
   setHash?: number;
+  /** Perks the build link picks for this item, such as an exotic class item's Spirits. Most links don't say. */
+  plugs?: number[];
 }
 
 export interface BuildPlug {
@@ -117,7 +119,8 @@ export async function fetchBuild(link: string, manifest: Manifest): Promise<Buil
     const def = manifest.items[e.hash];
     if (!def) continue;
     const slot = SLOT_BY_BUCKET[def.bucket];
-    const item = { hash: e.hash, name: def.name, icon: def.icon, isExotic: def.tier === 'Exotic', setHash: def.setHash };
+    const plugs = Object.values<number>(e.socketOverrides ?? {});
+    const item = { hash: e.hash, name: def.name, icon: def.icon, isExotic: def.tier === 'Exotic', setHash: def.setHash, ...(plugs.length ? { plugs } : {}) };
     if (slot && WEAPON_SLOTS.includes(slot)) weapons.push({ slot, ...item });
     else if (slot && ARMOR_SLOTS.includes(slot)) armor.push({ slot, ...item });
     else if (def.bucket === ARTIFACT_BUCKET) {
