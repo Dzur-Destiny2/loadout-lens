@@ -1,7 +1,7 @@
 import { ARMOR_SLOTS, SLOT_BY_BUCKET, SLOT_LABEL, WEAPON_SLOTS, type Build, type Slot } from './dim.js';
 import { ELEMENT_LABEL, MASTERWORK_LEVEL, STAT_KEYS, STAT_LABEL, type Champion, type Element, type Manifest, type StatKey } from './manifest.js';
 import { zeroStats, type Inventory, type Stats } from './profile.js';
-import { analyze, BUFF_BY_SUPER, read, satisfies, SUPER_PICKS, type Part, type Synergy } from './synergy.js';
+import { analyze, BUFF_BY_SUPER, makesOf, needsText, read, satisfies, SUPER_PICKS, type Part, type Synergy } from './synergy.js';
 import { insightFor } from './clarity.js';
 import { exoticInfo, type ExoticInfo } from './exotics.js';
 import { COMPENDIUM_HOME, compendiumLink, elementContext, exoticPart, grenadeOf, plugPart, setParts } from './parts.js';
@@ -106,8 +106,7 @@ function modCatalog(manifest: Manifest): CatalogMod[] {
     const key = `${slot}|${d.name}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const r = read(d.effect);
-    mods.push({ hash: Number(h), name: d.name, icon: d.icon, effect: d.effect, energy: d.energyCost, slot, uses: r.uses, makes: r.makes, noStack: !!d.noStack });
+    mods.push({ hash: Number(h), name: d.name, icon: d.icon, effect: d.effect, energy: d.energyCost, slot, uses: read(d.effect).uses, makes: makesOf(d.name, d.effect).makes, noStack: !!d.noStack });
   }
   catalog = { version: manifest.version, mods };
   return mods;
@@ -256,18 +255,27 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
 
   // Where a missing resource could come from on this character, closest first: the subclass you are
   // on (aspects, fragments, abilities you have unlocked), your artifact, exotics you own. Then what needs
-  // a bigger change: another subclass or another artifact.
+  // a bigger change: another subclass or another artifact. The confirmed list decides what a part makes, and
+  // confirmed parts come first; the text reader only fills in the rest.
   const subElement = sub ? manifest.items[sub.hash]?.element : undefined;
   const classType = sub ? manifest.items[sub.hash]?.classType : undefined;
   const equippedHashes = new Set<number>([...(sub?.sockets ?? []).filter((h): h is number => !!h), ...(art?.perks ?? [])]);
-  const makesIt = (text: string | undefined, need: string) => !!text && satisfies(new Set(read(text).makes), need);
-  const waysToMake = (need: string) => {
+  /** Does it make any of `needs`? 2 = yes, from the confirmed list; 1 = the text reader thinks so; 0 = no. */
+  const makesAny = (part: { name: string; text: string } | undefined, needs: string[]) => {
+    if (!part) return 0;
+    const m = makesOf(part.name, part.text);
+    return needs.some((n) => satisfies(new Set(m.makes), n)) ? (m.confirmed ? 2 : 1) : 0;
+  };
+  const waysToMake = (needs: string[]) => {
     const pick = (hashes: number[], label: (h: number) => string) => {
       const seen = new Set<string>();
       return hashes
-        .filter((h) => !equippedHashes.has(h) && makesIt(plugPart(manifest, h)?.text, need))
-        .filter((h) => { const n = manifest.items[h].name; return seen.has(n) ? false : (seen.add(n), true); })
-        .map((h) => ({ ...tileOf(manifest, h, label(h)) }));
+        .filter((h) => !equippedHashes.has(h))
+        .map((h) => ({ h, rank: makesAny(plugPart(manifest, h), needs) }))
+        .filter((x) => x.rank > 0)
+        .sort((a, b) => b.rank - a.rank)
+        .filter(({ h }) => { const n = manifest.items[h].name; return seen.has(n) ? false : (seen.add(n), true); })
+        .map(({ h }) => ({ ...tileOf(manifest, h, label(h)) }));
     };
     const subclass = pick([...new Set(Object.values(sub?.available ?? {}).flat())], (h) => `${sub!.name} · ${plugPart(manifest, h)?.kind ?? 'Option'}`).slice(0, 4);
     const artifact = artDef ? pick(artDef.tiers.flatMap((t) => t.perks).filter((h) => !brokenReason(manifest, h)), () => `${artDef.name} · Artifact perk`).slice(0, 3) : [];
@@ -275,9 +283,11 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     const exotics = inv.items
       .filter((i) => i.itemType === 2 && i.isExotic && (i.classType === classType || i.classType === 3) && !(i.location === id && i.equipped))
       .filter((i) => (exoticSeen.has(i.name) ? false : (exoticSeen.add(i.name), true)))
-      .filter((i) => exoticPart(manifest, i.hash).some((p) => makesIt(p.text, need)))
+      .map((i) => ({ i, rank: Math.max(0, ...exoticPart(manifest, i.hash).map((p) => makesAny(p, needs))) }))
+      .filter((x) => x.rank > 0)
+      .sort((a, b) => b.rank - a.rank)
       .slice(0, 3)
-      .map((i) => ({ hash: i.hash, name: i.name, icon: i.icon, label: `Exotic · ${i.location === 'vault' ? 'in your vault' : 'you own it'}` }));
+      .map(({ i }) => ({ hash: i.hash, name: i.name, icon: i.icon, label: `Exotic · ${i.location === 'vault' ? 'in your vault' : 'you own it'}` }));
     const otherSubclasses = (inv.subclasses[id] ?? [])
       .filter((s) => !s.equipped)
       .map((s) => ({ s, names: pick([...new Set(Object.values(s.available).flat())], () => '').map((t) => t.name).slice(0, 2) }))
@@ -290,7 +300,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
       .map((x) => `${x.a.name}: ${x.names.join(', ')}`);
     // Facet of Purpose and the like: the right Super element turns it into this buff.
     let superSwap: { facet: string; element: Element; tiles: TileLite[] } | undefined;
-    const wantEl = (Object.entries(BUFF_BY_SUPER) as [Element, string][]).find(([, b]) => b === need)?.[0];
+    const wantEl = (Object.entries(BUFF_BY_SUPER) as [Element, string][]).find(([, b]) => needs.includes(b))?.[0];
     if (wantEl && sub) {
       const subPlugs = [...(sub.sockets ?? []).filter((h): h is number => !!h), ...Object.values(sub.available).flat()];
       const facet = subPlugs.find((h) => SUPER_PICKS.test(manifest.items[h]?.effect ?? ''));
@@ -321,25 +331,30 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
   // 1. Something is waiting on a resource nothing makes.
   // Fragments, mods, artifact perks and set bonuses are picked for their effect, so one with nothing
   // to work with is a real problem. Supers, grenades, aspects and exotics just miss a bonus.
+  // Only the confirmed list can call it a Fix. What the text reader worked out may be wrong, so it is
+  // "Good to know" and says it isn't confirmed.
   const CHOSEN = /^(Fragment|Armor mod|Artifact perk|Set bonus)/;
+  const isChosen = (k: string) => CHOSEN.test(synergy.parts.find((p) => p.key === k)?.kind ?? '');
   for (const m of synergy.missing) {
-    const kindOf = (k: string) => synergy.parts.find((p) => p.key === k)?.kind ?? '';
-    if (!m.users.some((k) => CHOSEN.test(kindOf(k)))) {
-      const near = waysToMake(m.id);
-      const closest = [...(near.superSwap ? [`${near.superSwap.tiles[0].name} (then ${near.superSwap.facet} makes it)`] : []), ...near.subclass.map((t) => t.name), ...near.artifact.map((t) => t.name)].slice(0, 3);
-      findings.push({ level: 'info', title: `${m.users.map(nameOf).join(', ')} ${m.users.length > 1 ? 'get' : 'gets'} a bonus from ${m.label}`, detail: `Nothing you have equipped makes ${m.label}, so that part of ${m.users.length > 1 ? 'them' : 'it'} is not being used. Worth knowing, not a problem.${closest.length ? ` Closest way to feed it on this character: ${closest.join(', ')}.` : ''}` });
-      continue;
+    const need = needsText(m);
+    const ids = m.needs.map((n) => n.id);
+    const w = waysToMake(ids);
+    const chosen = m.users.filter(isChosen);
+    const others = m.users.filter((k) => !isChosen(k));
+    if (others.length) {
+      const closest = [...(w.superSwap ? [`${w.superSwap.tiles[0].name} (then ${w.superSwap.facet} makes it)`] : []), ...w.subclass.map((t) => t.name), ...w.artifact.map((t) => t.name)].slice(0, 3);
+      findings.push({ level: 'info', title: `${others.map(nameOf).join(', ')} ${others.length > 1 ? 'get' : 'gets'} a bonus from ${need}`, detail: `Nothing else you have equipped ${m.confirmed ? 'makes' : 'seems to make'} ${need}, so that part of ${others.length > 1 ? 'them' : 'it'} is not being used. Worth knowing, not a problem.${m.confirmed ? '' : ' (Not confirmed yet: we read this from Bungie\'s description.)'}${closest.length ? ` Closest way to feed it on this character: ${closest.join(', ')}.` : ''}` });
     }
+    if (!chosen.length) continue;
     const makers = mods
-      .filter((x) => satisfies(new Set(x.makes), m.id))
+      .filter((x) => ids.some((id) => satisfies(new Set(x.makes), id)))
       .sort((a, b) => a.energy - b.energy)
       .slice(0, 3);
-    const w = waysToMake(m.id);
-    const it = m.label === 'Orbs of Power' ? 'them' : 'it';
-    const these = m.users.length > 1 ? 'these' : 'it';
+    const it = m.needs.length > 1 || /^Orbs|[^s]s$/.test(need) ? 'them' : 'it';
+    const these = chosen.length > 1 ? 'these' : 'it';
     const subName = sub ? `your ${sub.name}${subElement ? ` (${ELEMENT_LABEL[subElement]})` : ''}` : 'your subclass';
     const lines: string[] = [];
-    if (w.superSwap) lines.push(`${w.superSwap.facet} gives ${m.label} when your Super is ${ELEMENT_LABEL[w.superSwap.element]}: switch to ${w.superSwap.tiles.map((t) => t.name).join(' or ')}.`);
+    if (w.superSwap) lines.push(`${w.superSwap.facet} gives ${synergy.labels[BUFF_BY_SUPER[w.superSwap.element]!].label} when your Super is ${ELEMENT_LABEL[w.superSwap.element]}: switch to ${w.superSwap.tiles.map((t) => t.name).join(' or ')}.`);
     if (w.subclass.length) lines.push(`On ${subName}: ${w.subclass.map((t) => t.name).join(', ')}.`);
     if (w.artifact.length) lines.push(`On your ${artDef!.name} artifact: ${w.artifact.map((t) => t.name).join(', ')}.`);
     if (w.exotics.length) lines.push(`Exotics you own: ${w.exotics.map((t) => t.name).join(', ')}.`);
@@ -350,13 +365,16 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
       w.otherArtifacts.length ? `other artifacts (${w.otherArtifacts.join('; ')})` : '',
     ].filter(Boolean);
     findings.push({
-      level: 'fix',
-      title: `${m.users.map(nameOf).join(', ')} ${m.users.length > 1 ? 'need' : 'needs'} ${m.label}, but nothing you have equipped makes ${it}`,
+      level: m.confirmed ? 'fix' : 'info',
+      title: m.confirmed
+        ? `${chosen.map(nameOf).join(', ')} ${chosen.length > 1 ? 'need' : 'needs'} ${need}, but nothing else you have equipped makes ${it}`
+        : `${chosen.map(nameOf).join(', ')} might be waiting on ${need}`,
       detail: [
-        nothingClose ? `Nothing on ${subName}${artDef ? ` or your ${artDef.name} artifact` : ''} makes ${m.label}.` : `Ways to make ${m.label} on this character:`,
+        m.confirmed ? '' : `Nothing else you have equipped seems to make ${it}. This isn't confirmed yet: we read it from Bungie's description and can get it wrong, so check in game before you swap anything.`,
+        nothingClose ? `Nothing on ${subName}${artDef ? ` or your ${artDef.name} artifact` : ''} makes ${need}.` : `Ways to make ${need} on this character:`,
         ...lines,
         elsewhere.length ? `${nothingClose ? 'It does come from' : 'Also from'} ${elsewhere.join(' and ')}.` : '',
-        !lines.length && !elsewhere.length ? `Nothing you can equip makes ${m.label}, so swap ${these} for something that fits your setup.` : `Or swap ${these} for something your setup already feeds.`,
+        !lines.length && !elsewhere.length ? `Nothing you can equip makes ${need}, so swap ${these} for something that fits your setup.` : `Or swap ${these} for something your setup already feeds.`,
       ].filter(Boolean).join(' '),
       tiles: [...(w.superSwap?.tiles ?? []), ...w.subclass, ...w.artifact, ...w.exotics, ...makers.map(modTile)].slice(0, 8),
     });
@@ -369,8 +387,8 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     }
   }
 
-  // 2b. Parts that need a different grenade or weapon element.
-  const CHOSEN_KIND = /^(Fragment|Armor mod|Artifact perk|Set bonus)/;
+  // 2b. Parts that need a different grenade or weapon element. Yellow, not red: the part does nothing here, but
+  // that comes from reading Bungie's text, not from the confirmed list.
   const myElements = new Set(weaponHashes.map((h) => manifest.items[h]?.element).filter(Boolean));
   for (const off of synergy.inactive) {
     const p = synergy.parts.find((x) => x.key === off.part)!;
@@ -392,7 +410,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
       fix = `Equip a ${off.wants.join(' or ')} weapon, or swap ${p.name} for something that fits your weapons.`;
     }
     findings.push({
-      level: off.dead ? (CHOSEN_KIND.test(p.kind) ? 'fix' : 'improve') : 'info',
+      level: off.dead ? 'improve' : 'info',
       title: off.dead ? `${p.name} does nothing with your current ${off.what === 'grenade' ? 'grenade' : 'weapons'}` : `Only part of ${p.name} works with your ${off.what === 'grenade' ? 'grenade' : 'weapons'}`,
       detail: `${off.reason} ${off.dead ? fix : 'The rest of it still works.'}`,
       tiles: off.dead ? [{ ...tileOf(manifest, p.hash, p.kind), link: p.link }, ...tiles] : [{ ...tileOf(manifest, p.hash, p.kind), link: p.link }],
@@ -532,7 +550,10 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
   }
 
   if (!findings.some((f) => f.level !== 'info')) {
-    findings.unshift({ level: 'info', title: 'No problems found', detail: 'Everything you have equipped has something to work with. See how it fits together below.' });
+    const unsure = synergy.missing.some((m) => m.users.some(isChosen));
+    findings.unshift(unsure
+      ? { level: 'info', title: 'No clear problems found', detail: 'Something below might be missing what it needs, but that isn\'t confirmed yet. See how your setup fits together further down.' }
+      : { level: 'info', title: 'No problems found', detail: 'Everything you have equipped has something to work with. See how it fits together below.' });
   }
   const order = { fix: 0, improve: 1, info: 2 };
   findings.sort((a, b) => order[a.level] - order[b.level]);

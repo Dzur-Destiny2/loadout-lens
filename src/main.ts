@@ -20,7 +20,7 @@ interface Synergy {
   parts: SynPart[];
   keywords: { id: string; label: string; help: string; makers: string[]; sources?: string[]; users: string[] }[];
   loops: { steps: { from: string; to: string; parts: string[]; rule?: string }[] }[];
-  missing: { id: string; label: string; users: string[] }[];
+  missing: { needs: { id: string; label: string }[]; all: boolean; users: string[]; confirmed: boolean }[];
   stats: { stat: StatKey; parts: string[] }[];
   labels: Record<string, { label: string; help: string }>;
   inactive: { part: string; what: 'grenade' | 'weapon' | 'super'; wants: string[]; reason: string; dead: boolean }[];
@@ -563,7 +563,10 @@ function renderSynergy(s: Synergy, title: string, intro: string) {
       ? h('div', {}, h('h3', {}, 'Stats that matter'), ...s.stats.map((st) => h('p', { className: 'small' }, h('strong', {}, LABEL[st.stat]), ` makes ${names(st.parts)} stronger.`)))
       : null,
     s.missing.length
-      ? h('div', {}, h('h3', {}, 'Bonuses with nothing to trigger them'), ...s.missing.map((m) => h('p', { className: 'small' }, `${names(m.users)} ${m.users.length > 1 ? 'want' : 'wants'} `, kwChip(s, m.id), ', but nothing here makes it.')))
+      ? h('div', {}, h('h3', {}, 'Waiting on something'), ...s.missing.map((m) =>
+          h('p', { className: 'small' }, names(m.users), m.confirmed ? (m.users.length > 1 ? ' need ' : ' needs ') : ' might be waiting on ',
+            ...m.needs.flatMap((n, i) => [i === 0 ? '' : i < m.needs.length - 1 ? ', ' : m.all ? ' and ' : ' or ', kwChip(s, n.id)]),
+            m.confirmed ? ', and nothing else here makes that.' : '. Nothing else here seems to make that (not confirmed yet).')))
       : null,
     glossaryItem('Words used here', [...used].map((id) => `${s.labels[id]?.label}: ${s.labels[id]?.help}`).filter(Boolean).join('  ·  ')),
     h('p', { className: 'small muted' }, 'Worked out from Bungie\'s own perk descriptions. Click any part for its exact numbers in the ',
