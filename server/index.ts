@@ -16,6 +16,7 @@ import type { Targets } from './optimizer.js';
 import { buildPlan, executePlan, getPlan } from './apply.js';
 import { insightFor, startClarity } from './clarity.js';
 import { howtoLook } from './howto.js';
+import { lanAddresses, lanMode } from './lan.js';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const withError = (text: string) => '/?error=' + encodeURIComponent(text);
@@ -154,9 +155,14 @@ app.get('/api/checkup', async (req, res) => {
   }
 });
 
+/** Port of the local app. Hosts set their own. */
+const localPort = env.port || Number(new URL(env.appUrl).port || 443);
+/** Addresses this app's own page is served from: one, or with `npm run lan` also this PC's network address. */
+const ownOrigins = new Set([env.appUrl, ...(lanMode ? lanAddresses().map((ip) => `https://${ip}:${localPort}`) : [])]);
+
 /** Changes to your account may only come from this app's own page. */
 function sameOrigin(req: express.Request, res: express.Response, next: express.NextFunction) {
-  if (req.get('origin') !== env.appUrl) return res.status(403).json({ error: 'Request did not come from Loadout Lens.' });
+  if (!ownOrigins.has(req.get('origin') ?? '')) return res.status(403).json({ error: 'Request did not come from Loadout Lens.' });
   next();
 }
 
@@ -195,13 +201,28 @@ app.post('/api/apply', sameOrigin, express.json(), async (req, res) => {
 
 void startClarity();
 
-if (env.production) {
-  // Hosted: serve the built page (npm run build) over plain HTTP; the host adds HTTPS in front.
+/** The built page (npm run build). */
+function serveBuiltPage(maxAge: string | number) {
   const dist = path.join(ROOT, 'dist');
-  app.use(express.static(dist, { index: false, maxAge: '1h' }));
+  app.use(express.static(dist, { index: false, maxAge }));
   app.get(/^(?!\/(api|auth)\/).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
+}
+
+if (env.production) {
+  // Hosted: plain HTTP; the host adds HTTPS in front.
+  serveBuiltPage('1h');
   const port = env.port || 8080;
   http.createServer(app).listen(port, '0.0.0.0', () => console.log(`\n  Loadout Lens is running on port ${port} for ${env.appUrl}\n`));
+} else if (lanMode) {
+  // Local, and open to other devices on the same network. Only the built page is served: see lan.ts.
+  const { loadOrCreateCert } = await import('./cert.js');
+  const { key, cert } = await loadOrCreateCert();
+  serveBuiltPage(0);
+  const ips = lanAddresses();
+  for (const host of ['localhost', ...ips]) https.createServer({ key, cert }, app).listen(localPort, host);
+  console.log(`\n  Loadout Lens is running at ${env.appUrl}`);
+  console.log(ips.length ? ips.map((ip) => `  On your other devices: https://${ip}:${localPort}`).join('\n') : '  No network address found on this PC, so other devices cannot reach it.');
+  console.log('  Bungie always sends you back to "localhost" after signing in. On another device, change "localhost" in the\n  address bar to the address above, and press Enter. Press Ctrl+C here to stop.\n');
 } else {
   // Local: HTTPS with a self-signed certificate (Bungie requires HTTPS) and Vite's live reloading.
   const { loadOrCreateCert } = await import('./cert.js');
@@ -210,6 +231,5 @@ if (env.production) {
   const server = https.createServer({ key, cert }, app);
   const vite = await createViteServer({ root: ROOT, appType: 'spa', server: { middlewareMode: true, hmr: { server } } });
   app.use(vite.middlewares);
-  const port = env.port || Number(new URL(env.appUrl).port || 443);
-  server.listen(port, 'localhost', () => console.log(`\n  Loadout Lens is running at ${env.appUrl}\n`));
+  server.listen(localPort, 'localhost', () => console.log(`\n  Loadout Lens is running at ${env.appUrl}\n`));
 }
