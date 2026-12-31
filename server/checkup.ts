@@ -1,7 +1,8 @@
 import { ARMOR_SLOTS, SLOT_BY_BUCKET, SLOT_LABEL, WEAPON_SLOTS, type Build, type Slot } from './dim.js';
+import { NO_GRENADE, RANKS_ABOVE } from './interactions.js';
 import { ELEMENT_LABEL, MASTERWORK_LEVEL, STAT_KEYS, STAT_LABEL, type Champion, type Element, type Manifest, type StatKey } from './manifest.js';
-import { zeroStats, type Inventory, type Stats } from './profile.js';
-import { analyze, BUFF_BY_SUPER, makesOf, needsText, read, satisfies, SUPER_PICKS, type Part, type Synergy } from './synergy.js';
+import { zeroStats, type Inventory, type OwnedItem, type Stats } from './profile.js';
+import { analyze, BUFF_BY_SUPER, grappleNote, isGrapple, makesOf, needsText, offCount, read, satisfies, SUPER_PICKS, typesIn, withGrapple, type Context, type Part, type Synergy } from './synergy.js';
 import { insightFor } from './clarity.js';
 import { exoticInfo, type ExoticInfo } from './exotics.js';
 import { COMPENDIUM_HOME, compendiumLink, elementContext, exoticPart, grenadeOf, plugPart, setParts } from './parts.js';
@@ -23,6 +24,8 @@ export interface TileLite {
   link?: string;
   /** Clarity's Community Insights for it, exactly as written there. */
   insight?: string[];
+  /** Armor mods: Bungie's line on whether extra copies add up. */
+  copies?: string;
 }
 
 export interface Finding {
@@ -32,6 +35,13 @@ export interface Finding {
   /** Things to try, with pictures. */
   tiles?: TileLite[];
 }
+
+/**
+ * Order inside each color: what is wasted, then the exotic and artifact the rest is built around, then gaps to
+ * fill, and upgrades last, because a new exotic replaces a piece.
+ */
+const RANK = { wasted: 1, core: 2, sockets: 3, stats: 4, other: 5, upgrades: 6 } as const;
+type Ranked = Finding & { rank: number };
 
 export interface ChampionCheck {
   type: Champion;
@@ -57,13 +67,7 @@ export interface Checkup {
   compendium: { home: string; mechanics: string };
 }
 
-const WEAPON_TYPES = [
-  'Linear Fusion Rifle', 'Auto Rifle', 'Bow', 'Fusion Rifle', 'Glaive', 'Grenade Launcher', 'Hand Cannon', 'Machine Gun',
-  'Pulse Rifle', 'Rocket Launcher', 'Scout Rifle', 'Shotgun', 'Sidearm', 'Sniper Rifle', 'Submachine Gun', 'Sword', 'Trace Rifle',
-];
 const CHAMPION_TYPES: Champion[] = ['Barrier', 'Overload', 'Unstoppable'];
-/** Text of a perk that stuns Champions ("stun Barrier Champions", "Strong against [Stagger] Unstoppable"). */
-const CHAMPION_TEXT = /\b(Barrier|Overload|Unstoppable) Champions?\b|\[(Shield-Piercing|Disruption|Stagger)\]/i;
 const SLOT_MOD_CATEGORY: Partial<Record<Slot, string>> = {
   helmet: 'enhancements.v2_head',
   arms: 'enhancements.v2_arms',
@@ -74,26 +78,12 @@ const SLOT_MOD_CATEGORY: Partial<Record<Slot, string>> = {
 
 const tileOf = (manifest: Manifest, hash: number, label?: string): TileLite => {
   const d = manifest.items[hash];
-  return { hash, name: d?.name ?? 'Unknown', icon: d?.icon ?? '', effect: d?.effect, label, energy: d?.plugCategory?.startsWith('enhancements.') ? d.energyCost : undefined, insight: insightFor(hash) };
+  return { hash, name: d?.name ?? 'Unknown', icon: d?.icon ?? '', effect: d?.effect, label, energy: d?.plugCategory?.startsWith('enhancements.') ? d.energyCost : undefined, insight: insightFor(hash), copies: d?.copies };
 };
-
-/** Weapon types a text names, e.g. "Your equipped Hand Cannons ..." -> ["Hand Cannon"]. */
-function typesIn(text: string): string[] {
-  let t = text.toLowerCase();
-  const out: string[] = [];
-  for (const w of WEAPON_TYPES) {
-    const re = new RegExp(`\\b${w.toLowerCase()}s?\\b`, 'g');
-    if (re.test(t)) {
-      out.push(w);
-      t = t.replace(re, ' ');
-    }
-  }
-  return out;
-}
 
 // ---------- Armor mod catalog (for suggestions)
 
-interface CatalogMod { hash: number; name: string; icon: string; effect: string; energy: number; slot: Slot; uses: string[]; makes: string[]; noStack: boolean }
+interface CatalogMod { hash: number; name: string; icon: string; effect: string; energy: number; slot: Slot; uses: string[]; makes: string[]; copies?: string; /** Weapon elements it works with; empty for any. */ elements: string[]; /** It does nothing for you, only for people you play with. */ forAllies: boolean }
 let catalog: { version: string; mods: CatalogMod[] } | null = null;
 
 function modCatalog(manifest: Manifest): CatalogMod[] {
@@ -102,27 +92,28 @@ function modCatalog(manifest: Manifest): CatalogMod[] {
   const mods: CatalogMod[] = [];
   for (const [h, d] of Object.entries(manifest.items)) {
     const slot = (Object.entries(SLOT_MOD_CATEGORY) as [Slot, string][]).find(([, c]) => c === d.plugCategory)?.[0];
-    if (!slot || !d.effect || !d.icon || d.energyCost === undefined || /^(Empty|Locked|Deprecated)\b/.test(d.name)) continue;
+    if (!slot || !d.effect || !d.icon || d.energyCost === undefined || /^(Empty|Locked|Deprecated)\b/.test(d.name) || d.oldArtifact) continue;
     const key = `${slot}|${d.name}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    mods.push({ hash: Number(h), name: d.name, icon: d.icon, effect: d.effect, energy: d.energyCost, slot, uses: read(d.effect).uses, makes: makesOf(d.name, d.effect).makes, noStack: !!d.noStack });
+    mods.push({ hash: Number(h), name: d.name, icon: d.icon, effect: d.effect, energy: d.energyCost, slot, uses: read(d.effect).uses, makes: makesOf(d.name, d.effect).makes, copies: d.copies, elements: [...d.effect.matchAll(/\b(Kinetic|Arc|Solar|Void|Stasis|Strand) weapons?\b/g)].map((x) => x[1].toLowerCase()), forAllies: /\ballies\b/i.test(d.effect) });
   }
   catalog = { version: manifest.version, mods };
   return mods;
 }
 
-const modTile = (m: CatalogMod): TileLite => ({ hash: m.hash, name: m.name, icon: m.icon, effect: m.effect, energy: m.energy, label: SLOT_LABEL[m.slot], link: compendiumLink('Armor Mods'), insight: insightFor(m.hash) });
+const modTile = (m: CatalogMod): TileLite => ({ hash: m.hash, name: m.name, icon: m.icon, effect: m.effect, energy: m.energy, label: `${SLOT_LABEL[m.slot]}${m.forAllies ? ' · only helps in a fireteam' : ''}`, link: compendiumLink('Armor Mods'), insight: insightFor(m.hash), copies: m.copies });
 
 // ---------- Parts for a DIM build (used by the build guide's "Why this build works")
 
 export function buildSynergy(build: Build, manifest: Manifest, setRequirements: Record<number, number>): Synergy {
+  // Perks that are broken in game do nothing, so they aren't part of how the build works.
   const parts: Part[] = [];
   for (const p of build.subclass?.plugs ?? []) {
     const part = plugPart(manifest, p.hash);
     if (part) parts.push(part);
   }
-  for (const i of [...build.armor, ...build.weapons]) if (i.isExotic) parts.push(...exoticPart(manifest, i.hash));
+  for (const i of [...build.armor, ...build.weapons]) if (i.isExotic) parts.push(...exoticPart(manifest, i.hash, i.plugs));
   for (const m of build.mods) {
     const part = plugPart(manifest, m.hash);
     if (part) parts.push(part);
@@ -133,7 +124,7 @@ export function buildSynergy(build: Build, manifest: Manifest, setRequirements: 
   }
   for (const a of build.artifactPerks) {
     const part = plugPart(manifest, a.hash);
-    if (part) parts.push(part);
+    if (part && !brokenReason(manifest, a.hash)) parts.push(part);
   }
   const plugs = (build.subclass?.plugs ?? []).map((p) => p.hash);
   // Weapon elements only count when the build lists a weapon for every slot.
@@ -150,7 +141,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
   const id = char.id;
 
   const parts: Part[] = [];
-  const findings: Finding[] = [];
+  const findings: Ranked[] = [];
 
   // Subclass
   const sub = inv.subclasses[id]?.find((s) => s.equipped);
@@ -190,11 +181,13 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     .filter((a) => a.location === id && a.equipped)
     .sort((a, b) => ARMOR_SLOTS.indexOf(SLOT_BY_BUCKET[a.bucket]) - ARMOR_SLOTS.indexOf(SLOT_BY_BUCKET[b.bucket]));
   const setCount: Record<number, { n: number; icon: string }> = {};
-  // An exotic class item's Spirit perks: not read as parts yet, but named for pairings.
+  // An exotic class item's Spirit perks by name, for pairings.
   const spirits = pieces.filter((p) => p.isExotic).flatMap((p) => p.sockets.map((s) => (s.plugHash ? manifest.items[s.plugHash]?.name ?? '' : ''))).filter((n) => /^Spirit of /.test(n));
   const emptySockets: Partial<Record<Slot, { empty: number; free: number; name: string }>> = {};
   const modCount = new Map<number, number>();
   const stats = { ...fragmentStats };
+  const toUpgrade: { what: string; level: number; gain: string }[] = [];
+  const upgradeCost = new Map<number, number>();
   const armor = pieces.map((p) => {
     const slot = SLOT_BY_BUCKET[p.bucket];
     const mods: TileLite[] = [];
@@ -214,7 +207,8 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
       const part = plugPart(manifest, s.plugHash!);
       if (part) parts.push(part);
     }
-    if (p.isExotic) parts.push(...exoticPart(manifest, p.hash));
+    const plugs = p.sockets.map((s) => s.plugHash);
+    if (p.isExotic) parts.push(...exoticPart(manifest, p.hash, plugs));
     if (p.setHash) setCount[p.setHash] = { n: (setCount[p.setHash]?.n ?? 0) + 1, icon: p.icon };
     const live = inv.equippedStats[p.instanceId ?? ''];
     for (const k of STAT_KEYS) stats[k] += live?.[k] ?? p.base[k];
@@ -222,16 +216,22 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     const free = p.energyCapacity - energyUsed;
     if (empty > 0 && free > 0) emptySockets[slot] = { empty, free, name: p.name };
     if (p.upgradeLevel < MASTERWORK_LEVEL) {
-      const cost = (p.upgradeCost ?? []).map((m) => `${m.count.toLocaleString()} ${manifest.items[m.hash]?.name ?? 'material'}`).join(', ');
-      findings.push({
-        level: 'improve',
-        title: `${SLOT_LABEL[slot]}: ${p.name} is not fully upgraded (level ${p.upgradeLevel} of 5)`,
-        detail: `Finishing it adds ${Object.entries(p.upgradeGain).map(([k, v]) => `+${v} ${STAT_LABEL[k as StatKey]}`).join(', ')}.${cost ? ` Cost to finish: ${cost}.` : ''}`,
-      });
+      for (const m of p.upgradeCost ?? []) upgradeCost.set(m.hash, (upgradeCost.get(m.hash) ?? 0) + m.count);
+      toUpgrade.push({ what: `${SLOT_LABEL[slot]}: ${p.name}`, level: p.upgradeLevel, gain: Object.entries(p.upgradeGain).map(([k, v]) => `+${v} ${STAT_LABEL[k as StatKey]}`).join(', ') });
     }
-    return { exotic: p.isExotic ? exoticInfo(manifest, p.hash) : undefined, slot: SLOT_LABEL[slot], name: p.name, icon: p.icon, tier: p.gearTier, upgradeLevel: p.upgradeLevel, energyUsed, energyCapacity: p.energyCapacity, mods };
+    return { exotic: p.isExotic ? exoticInfo(manifest, p.hash, plugs.map((h) => h ?? 0)) : undefined, slot: SLOT_LABEL[slot], name: p.name, icon: p.icon, tier: p.gearTier, upgradeLevel: p.upgradeLevel, energyUsed, energyCapacity: p.energyCapacity, mods };
   });
   for (const [h, { n, icon }] of Object.entries(setCount)) parts.push(...setParts(manifest, Number(h), n, icon));
+  if (toUpgrade.length) {
+    const cost = [...upgradeCost].map(([h, n]) => `${n.toLocaleString()} ${manifest.items[h]?.name ?? 'material'}`).join(', ');
+    const one = toUpgrade.length === 1;
+    findings.push({
+      level: 'improve',
+      rank: RANK.upgrades,
+      title: one ? `${toUpgrade[0].what} is not fully upgraded (level ${toUpgrade[0].level} of 5)` : `${toUpgrade.length} armor pieces are not fully upgraded`,
+      detail: `${one ? `Finishing it adds ${toUpgrade[0].gain}.` : `Finishing them adds: ${toUpgrade.map((u) => `${u.what} (level ${u.level} of 5) ${u.gain}`).join('; ')}.`}${cost ? ` Cost to finish: ${cost}.` : ''} Do this last, on pieces you plan to keep.`,
+    });
+  }
 
   // Artifact
   const art = inv.artifacts[id];
@@ -239,19 +239,28 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
   const artifact: TileLite[] = [];
   for (const h of art?.perks ?? []) {
     const part = plugPart(manifest, h);
-    if (part) parts.push(part);
+    if (part && !brokenReason(manifest, h)) parts.push(part);
     artifact.push({ ...tileOf(manifest, h, 'Artifact perk'), link: compendiumLink('Artifact Perks') });
   }
 
   const weaponHashes = equipped.filter((i) => i.itemType === 3 && WEAPON_SLOTS.includes(SLOT_BY_BUCKET[i.bucket])).map((i) => i.hash);
   const grenade = grenadeOf(manifest, (sub?.sockets ?? []).filter((h): h is number => !!h));
-  const synergy = analyze(parts, { ...elementContext(manifest, grenade, weaponHashes.length >= 3 ? weaponHashes : undefined, (sub?.sockets ?? []).filter((h): h is number => !!h)), equipped: spirits });
+  const subPlugs = (sub?.sockets ?? []).filter((h): h is number => !!h);
+  const contextFor = (grenadeHash: number | undefined): Context => ({ ...elementContext(manifest, grenadeHash, weaponHashes.length >= 3 ? weaponHashes : undefined, subPlugs), equipped: spirits });
+  const ctx = contextFor(grenade);
+  const synergy = analyze(parts, ctx);
+  const grapple = isGrapple(ctx);
+  const superName = ctx.superElement ? `${ELEMENT_LABEL[ctx.superElement]} Super` : 'Super';
   const nameOf = (key: string) => synergy.parts.find((p) => p.key === key)?.name ?? key;
   const made = new Set(synergy.parts.flatMap((p) => p.makes));
   const used = new Set(synergy.parts.flatMap((p) => p.uses));
   const equippedMods = new Set(modCount.keys());
   const equippedModNames = new Set([...equippedMods].map((h) => manifest.items[h]?.name));
-  const mods = modCatalog(manifest);
+  const myElements = new Set<string>(weaponHashes.map((h) => manifest.items[h]?.element).filter((e): e is Element => !!e));
+  /** Mods that can do something here: for a weapon element you use, and not for a grenade that hits when you have Grapple. */
+  const mods = modCatalog(manifest).filter((m) => (!m.elements.length || m.elements.some((e) => myElements.has(e))) && !(grapple && withGrapple(m.effect) === 'hit'));
+  /** Sockets of the player's own copy of an armor piece: an exotic class item's Spirits are only there. */
+  const socketsOf = (i: OwnedItem) => inv.armor.find((a) => a.instanceId === i.instanceId)?.sockets.map((s) => s.plugHash);
 
   // Where a missing resource could come from on this character, closest first: the subclass you are
   // on (aspects, fragments, abilities you have unlocked), your artifact, exotics you own. Then what needs
@@ -282,10 +291,10 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     const exoticSeen = new Set<string>();
     const exotics = inv.items
       .filter((i) => i.itemType === 2 && i.isExotic && (i.classType === classType || i.classType === 3) && !(i.location === id && i.equipped))
-      .filter((i) => (exoticSeen.has(i.name) ? false : (exoticSeen.add(i.name), true)))
-      .map((i) => ({ i, rank: Math.max(0, ...exoticPart(manifest, i.hash).map((p) => makesAny(p, needs))) }))
+      .map((i) => ({ i, rank: Math.max(0, ...exoticPart(manifest, i.hash, socketsOf(i)).map((p) => makesAny(p, needs))) }))
       .filter((x) => x.rank > 0)
       .sort((a, b) => b.rank - a.rank)
+      .filter(({ i }) => (exoticSeen.has(i.name) ? false : (exoticSeen.add(i.name), true)))
       .slice(0, 3)
       .map(({ i }) => ({ hash: i.hash, name: i.name, icon: i.icon, label: `Exotic · ${i.location === 'vault' ? 'in your vault' : 'you own it'}` }));
     const otherSubclasses = (inv.subclasses[id] ?? [])
@@ -318,6 +327,52 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     return { subclass: plain, superSwap, artifact, exotics, otherSubclasses, otherArtifacts };
   };
 
+  /** Set bonuses you have on that lose a level if this slot's piece comes off. */
+  const setBrokenBy = (slot: Slot | undefined): string | undefined => {
+    const set = pieces.find((p) => SLOT_BY_BUCKET[p.bucket] === slot)?.setHash;
+    return set && manifest.sets[set]?.perks.some((x) => x.count === setCount[set].n) ? manifest.sets[set].name : undefined;
+  };
+  const keepsSets = [...new Set(ARMOR_SLOTS.map(setBrokenBy).filter(Boolean))].join(' and ');
+  /**
+   * Exotic armor you own that clearly works with this setup, best first. Left out: ones that would break a set
+   * bonus, ones that do nothing here, and ones whose text names an ability or weapon type you don't have on.
+   */
+  const fittingExotics = (): { picks: TileLite[]; sure: boolean; ownsAny: boolean } => {
+    const cls = ['titan', 'hunter', 'warlock'][classType ?? -1];
+    const abilityNames = new Set(Object.values(manifest.items)
+      .filter((d) => /\.(supers|melee|grenades|aspects|totems|class_abilities)$/.test(d.plugCategory ?? '') && (d.plugCategory!.startsWith(`${cls}.`) || d.plugCategory!.startsWith('shared.')))
+      .flatMap((d) => [d.name, d.name.split(':')[0]]).filter((n) => n && !/^Empty/.test(n)));
+    const mineNow = subPlugs.map((h) => manifest.items[h]?.name ?? '').join('|');
+    const myTypes = new Set(ctx.weaponTypes ?? []);
+    const el = subElement ? ELEMENT_LABEL[subElement] : undefined;
+    const all = inv.items.filter((i) => i.itemType === 2 && i.isExotic && (i.classType === classType || i.classType === 3));
+    const seen = new Set<string>();
+    const ranked = all
+      .filter((i) => !setBrokenBy(SLOT_BY_BUCKET[i.bucket]))
+      .map((i) => {
+        const own = exoticPart(manifest, i.hash, socketsOf(i));
+        const text = own.map((p) => p.text).join(' ');
+        const named = [...abilityNames].filter((n) => text.includes(n));
+        const types = typesIn(text).types;
+        if (!own.length || (named.length && !named.some((n) => mineNow.includes(n))) || (types.length && ctx.weaponTypes && !types.some((t) => myTypes.has(t)))) return { i, score: -1 };
+        const with_ = analyze([...parts, ...own], ctx);
+        if (with_.inactive.some((x) => x.dead && own.some((p) => p.key === x.part))) return { i, score: -1 };
+        const got = with_.parts.filter((p) => own.some((o) => o.key === p.key));
+        const links = got.flatMap((p) => [...p.uses.filter((k) => made.has(k)), ...p.makes.filter((k) => used.has(k))]);
+        return { i, score: (named.length ? 3 : 0) + (el && new RegExp(`\\b${el}\\b`).test(text) ? 2 : 0) + new Set(links).size };
+      })
+      .filter((x) => x.score >= 0)
+      .sort((a, b) => b.score - a.score || a.i.name.localeCompare(b.i.name))
+      .filter(({ i }) => (seen.has(i.name) ? false : (seen.add(i.name), true)));
+    // Something in common, or failing that, ones that at least don't need anything that's missing.
+    const sure = ranked.some((x) => x.score > 1);
+    const picks = ranked
+      .filter((x) => !sure || x.score > 1)
+      .slice(0, 3)
+      .map(({ i }) => ({ hash: i.hash, name: i.name, icon: i.icon, label: `Exotic · ${SLOT_LABEL[SLOT_BY_BUCKET[i.bucket]]} · ${i.location === 'vault' ? 'in your vault' : 'you own it'}` }));
+    return { picks, sure, ownsAny: all.length > 0 };
+  };
+
   // Font mods: a bonus to one stat while you have any Armor Charge.
   const FONT_POINTS = [0, 20, 40, 50];
   const fontBonus: Partial<Stats> = {};
@@ -343,12 +398,12 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     const others = m.users.filter((k) => !isChosen(k));
     if (others.length) {
       const closest = [...(w.superSwap ? [`${w.superSwap.tiles[0].name} (then ${w.superSwap.facet} makes it)`] : []), ...w.subclass.map((t) => t.name), ...w.artifact.map((t) => t.name)].slice(0, 3);
-      findings.push({ level: 'info', title: `${others.map(nameOf).join(', ')} ${others.length > 1 ? 'get' : 'gets'} a bonus from ${need}`, detail: `Nothing else you have equipped ${m.confirmed ? 'makes' : 'seems to make'} ${need}, so that part of ${others.length > 1 ? 'them' : 'it'} is not being used. Worth knowing, not a problem.${m.confirmed ? '' : ' (Not confirmed yet: we read this from Bungie\'s description.)'}${closest.length ? ` Closest way to feed it on this character: ${closest.join(', ')}.` : ''}` });
+      findings.push({ level: 'info', rank: RANK.other, title: `${others.map(nameOf).join(', ')} ${others.length > 1 ? 'get' : 'gets'} a bonus from ${need}`, detail: `Nothing else you have equipped ${m.confirmed ? 'makes' : 'seems to make'} ${need}, so that part of ${others.length > 1 ? 'them' : 'it'} is not being used. Worth knowing, not a problem.${m.confirmed ? '' : ' (Not confirmed yet: we read this from Bungie\'s description.)'}${closest.length ? ` Closest way to feed it on this character: ${closest.join(', ')}.` : ''}` });
     }
     if (!chosen.length) continue;
     const makers = mods
       .filter((x) => ids.some((id) => satisfies(new Set(x.makes), id)))
-      .sort((a, b) => a.energy - b.energy)
+      .sort((a, b) => Number(a.forAllies) - Number(b.forAllies) || a.energy - b.energy)
       .slice(0, 3);
     const it = m.needs.length > 1 || /^Orbs|[^s]s$/.test(need) ? 'them' : 'it';
     const these = chosen.length > 1 ? 'these' : 'it';
@@ -366,6 +421,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     ].filter(Boolean);
     findings.push({
       level: m.confirmed ? 'fix' : 'info',
+      rank: RANK.wasted,
       title: m.confirmed
         ? `${chosen.map(nameOf).join(', ')} ${chosen.length > 1 ? 'need' : 'needs'} ${need}, but nothing else you have equipped makes ${it}`
         : `${chosen.map(nameOf).join(', ')} might be waiting on ${need}`,
@@ -383,18 +439,31 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
   // 2. Duplicate mods that do not stack.
   for (const [h, n] of modCount) {
     if (n > 1 && manifest.items[h]?.noStack) {
-      findings.push({ level: 'fix', title: `${manifest.items[h].name} is equipped ${n} times, but extra copies do nothing`, detail: 'Keep one copy and use the other socket for something else.', tiles: [tileOf(manifest, h, 'Mod')] });
+      findings.push({ level: 'fix', rank: RANK.wasted, title: `${manifest.items[h].name} is equipped ${n} times, but extra copies do nothing`, detail: 'Keep one copy and use the other socket for something else.', tiles: [tileOf(manifest, h, 'Mod')] });
     }
   }
 
   // 2b. Parts that need a different grenade or weapon element. Yellow, not red: the part does nothing here, but
   // that comes from reading Bungie's text, not from the confirmed list.
-  const myElements = new Set(weaponHashes.map((h) => manifest.items[h]?.element).filter(Boolean));
   for (const off of synergy.inactive) {
     const p = synergy.parts.find((x) => x.key === off.part)!;
     let tiles: TileLite[] = [];
     let fix = '';
-    if (off.what === 'grenade' && grenade) {
+    if (off.what === 'super') {
+      // Supers this subclass offers that would make it work; otherwise the subclasses that have one.
+      const wants = new Set(off.wants.map((w) => w.toLowerCase()));
+      const seenS = new Set<string>();
+      tiles = Object.values(sub?.available ?? {}).flat()
+        .filter((h) => /\.supers$/.test(manifest.items[h]?.plugCategory ?? '') && wants.has(manifest.items[h].element ?? ''))
+        .filter((h) => (seenS.has(manifest.items[h].name) ? false : (seenS.add(manifest.items[h].name), true)))
+        .map((h) => tileOf(manifest, h, 'Super'));
+      const others = (inv.subclasses[id] ?? []).filter((s) => !s.equipped && wants.has(manifest.items[s.hash]?.element ?? '')).map((s) => `${s.name} (${ELEMENT_LABEL[manifest.items[s.hash].element!]})`);
+      fix = tiles.length
+        ? `Switch to one of these Supers, or wear something that works with your ${superName}:`
+        : `Wear something that works with your ${superName}${others.length ? `, or play ${others.join(' or ')}` : ''}.`;
+    } else if (off.what === 'grenade' && grapple && !off.wants.length) {
+      fix = `Swap it for something that works with ${NO_GRENADE.name}, or use a different grenade.`;
+    } else if (off.what === 'grenade' && grenade) {
       // Grenades this subclass offers that would make it work.
       const cat = manifest.items[grenade]?.plugCategory;
       const wants = new Set(off.wants.map((w) => w.toLowerCase()));
@@ -402,16 +471,28 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
         .filter(([, d]) => d.plugCategory === cat && (wants.has(d.element ?? '') || wants.has(d.name.toLowerCase().replace(/ grenade$/, ''))))
         .filter(([, d], i, all) => all.findIndex(([, x]) => x.name === d.name) === i)
         .map(([h]) => tileOf(manifest, Number(h), 'Grenade'));
-      fix = tiles.length ? `Switch your grenade to one of these, or swap ${p.name} for something that fits ${manifest.items[grenade].name}:` : `Your subclass has no grenade it works with, so swap ${p.name} for something that fits ${manifest.items[grenade].name}.`;
+      // Never trade a working exotic or aspect for this part: leave out grenades that would switch one off.
+      const needIt = new Set<string>();
+      tiles = tiles.filter((t) => {
+        const other = contextFor(t.hash);
+        const broken = parts.filter((x) => x.key !== p.key && /^(Exotic armor|Aspect)$/.test(x.kind) && offCount(x, other) > offCount(x, ctx));
+        broken.forEach((x) => needIt.add(x.name.split(':')[0]));
+        return !broken.length;
+      });
+      fix = !tiles.length && needIt.size ? `${[...needIt].join(' and ')} ${needIt.size > 1 ? 'need' : 'needs'} your ${manifest.items[grenade].name}, so keep that and swap ${p.name} for something that fits it.` : tiles.length ? `Switch your grenade to one of these, or swap ${p.name} for something that fits ${manifest.items[grenade].name}:` : `Your subclass has no grenade it works with, so swap ${p.name} for something that fits ${manifest.items[grenade].name}.`;
     } else if (/ Weapon Surge$/.test(p.name)) {
-      tiles = mods.filter((m) => / Weapon Surge$/.test(m.name) && [...myElements].some((e) => m.name.startsWith(ELEMENT_LABEL[e!] + ' '))).map(modTile);
+      tiles = mods.filter((m) => / Weapon Surge$/.test(m.name) && [...myElements].some((e) => m.name.startsWith(ELEMENT_LABEL[e as Element] + ' '))).map(modTile);
       fix = 'Swap it for the surge that matches a weapon you use:';
+    } else if (off.types) {
+      fix = 'Equip one, or swap this perk for something you use.';
     } else {
       fix = `Equip a ${off.wants.join(' or ')} weapon, or swap ${p.name} for something that fits your weapons.`;
     }
+    const mine = off.what === 'super' ? superName : off.what === 'grenade' ? (grapple && !off.wants.length ? NO_GRENADE.name : 'current grenade') : 'current weapons';
     findings.push({
       level: off.dead ? 'improve' : 'info',
-      title: off.dead ? `${p.name} does nothing with your current ${off.what === 'grenade' ? 'grenade' : 'weapons'}` : `Only part of ${p.name} works with your ${off.what === 'grenade' ? 'grenade' : 'weapons'}`,
+      rank: RANK.wasted,
+      title: off.dead ? `${p.name} does nothing with ${mine === NO_GRENADE.name ? '' : 'your '}${mine}` : `Only part of ${p.name} works with ${mine === NO_GRENADE.name ? '' : 'your '}${mine.replace('current ', '')}`,
       detail: `${off.reason} ${off.dead ? fix : 'The rest of it still works.'}`,
       tiles: off.dead ? [{ ...tileOf(manifest, p.hash, p.kind), link: p.link }, ...tiles] : [{ ...tileOf(manifest, p.hash, p.kind), link: p.link }],
     });
@@ -422,6 +503,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
   if (empower.parts.length > 1) {
     findings.push({
       level: 'info',
+      rank: RANK.other,
       title: `${empower.parts.map(nameOf).join(' and ')} give the same kind of damage buff`,
       detail: 'Buffs on you (Radiant, Empowering Rift, Weapons of Light and the like) do not add up: only the strongest counts at a time. Having more than one still helps keep a buff up more often.',
     });
@@ -431,7 +513,6 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
   for (const [slot, e] of Object.entries(emptySockets) as [Slot, { empty: number; free: number; name: string }][]) {
     const fits = mods
       .filter((m) => m.slot === slot && m.energy <= e.free && !equippedModNames.has(m.name))
-      .filter((m) => !/ Weapon Surge$/.test(m.name) || [...myElements].some((el) => m.name.startsWith(ELEMENT_LABEL[el!] + ' ')))
       .map((m) => ({
         m,
         score:
@@ -440,20 +521,25 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
           m.makes.filter((k) => ['grenade', 'melee', 'classAbility', 'super'].includes(k) && used.has(k)).length,
       }))
       .filter((x) => x.score > 0)
-      .sort((a, b) => b.score - a.score || a.m.energy - b.m.energy)
-      .slice(0, 3);
+      // Mods that only help other people go last.
+      .sort((a, b) => Number(a.m.forAllies) - Number(b.m.forAllies) || b.score - a.score || a.m.energy - b.m.energy);
+    for (const r of RANKS_ABOVE) {
+      const [hi, lo] = [fits.findIndex((x) => x.m.name === r.mod), fits.findIndex((x) => x.m.name === r.above)];
+      if (lo >= 0 && hi > lo) fits.splice(lo, 0, ...fits.splice(hi, 1));
+    }
     findings.push({
       level: 'improve',
+      rank: RANK.sockets,
       title: `${SLOT_LABEL[slot]} (${e.name}): ${e.empty} empty mod socket${e.empty > 1 ? 's' : ''} and ${e.free} unused energy`,
       detail: fits.length ? 'These fit the energy you have left and work with what your setup already does:' : 'Add any mod that fits, or a stat mod for a stat you want more of.',
-      tiles: fits.map((x) => modTile(x.m)),
+      tiles: fits.slice(0, 3).map(({ m }) => ({ ...modTile(m), ...(grapple && withGrapple(m.effect) === 'kill' ? { effect: `${m.effect} ${grappleNote(m.name)}` } : {}) })),
     });
   }
 
   // 4. Stats over the 200 cap are wasted.
   for (const k of STAT_KEYS) {
     if (stats[k] > 200) {
-      findings.push({ level: 'fix', title: `${STAT_LABEL[k]} adds up to ${stats[k]}: ${stats[k] - 200} points are wasted`, detail: `Stats stop at 200. Move a ${STAT_LABEL[k]} stat mod or tuning to a stat you want more of.` });
+      findings.push({ level: 'fix', rank: RANK.wasted, title: `${STAT_LABEL[k]} adds up to ${stats[k]}: ${stats[k] - 200} points are wasted`, detail: `Stats stop at 200. Move a ${STAT_LABEL[k]} stat mod or tuning to a stat you want more of.` });
     }
   }
 
@@ -462,24 +548,10 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     const v = Math.min(stats[s.stat], 200);
     findings.push({
       level: v < 100 ? 'improve' : 'info',
+      rank: RANK.stats,
       title: `${s.parts.map(nameOf).join(', ')} ${s.parts.length > 1 ? 'get' : 'gets'} stronger with ${STAT_LABEL[s.stat]} (you have ${v})`,
       detail: v < 100 ? `${STAT_LABEL[s.stat]} is under 100, so you are leaving power on the table here. Raise it with stat mods or tuning.` : `Points above 100 give ${STAT_LABEL[s.stat]} its extra bonus, so more is still better up to 200.`,
     });
-  }
-
-  // 6. Artifact perks for weapons you are not using. Champion stuns are built into weapons now,
-  // so artifact perks that stun Champions are neither suggested nor counted.
-  const typesEquipped = new Set(weapons.map((w) => w.typeName));
-  for (const h of art?.perks ?? []) {
-    const d = manifest.items[h];
-    if (!d?.effect || CHAMPION_TEXT.test(d.effect)) continue;
-    const text = `${d.name}. ${d.effect}`;
-    const named = typesIn(text);
-    const generic = /\bweapons?\b/i.test(text.replace(new RegExp(WEAPON_TYPES.join('s?|'), 'gi'), ''));
-    const usable = named.filter((t) => typesEquipped.has(t));
-    if (named.length && !usable.length && !generic) {
-      findings.push({ level: 'improve', title: `${d.name} is doing nothing right now`, detail: `It needs a ${named.join(' or ')}, and you have none equipped. Equip one, or swap this perk for something you use.`, tiles: [tileOf(manifest, h, 'Artifact perk')] });
-    }
   }
 
   // Champions: each weapon stuns one kind on its own (manifest `breaker`).
@@ -498,6 +570,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
       .slice(0, 4);
     findings.push({
       level: 'info',
+      rank: RANK.other,
       title: `Nothing you have equipped stuns ${type} Champions`,
       detail: options.length
         ? `Champions only show up in harder activities. Each weapon stuns one kind on its own, shown on its card. If the activity has ${type} Champions, equip one of these:`
@@ -511,7 +584,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     });
   }
 
-  // 7. The artifact: is one equipped, is it the right one for this setup, are its slots full?
+  // 6. The exotic and the artifact: is one equipped, is it the right one for this setup, are its slots full?
   const ranked = rankArtifacts(manifest, {
     subclass: sub ? manifest.items[sub.hash]?.element : undefined,
     weaponTypes: weapons.map((w) => w.typeName),
@@ -523,40 +596,44 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
   const artTile = (r: ArtifactFit): TileLite => ({ hash: r.hash, name: r.name, icon: r.icon, label: `Artifact · works best with ${[...r.elements, ...r.weapons].join(', ')}` });
   // No exotic armor: the biggest single piece of a build is missing (Jason, 2026.12.20).
   if (pieces.length && !pieces.some((p) => p.isExotic)) {
-    const el = subElement ? ELEMENT_LABEL[subElement].toLowerCase() : '';
-    const seenX = new Set<string>();
-    const owned = inv.items
-      .filter((i) => i.itemType === 2 && i.isExotic && (i.classType === classType || i.classType === 3))
-      .filter((i) => (seenX.has(i.name) ? false : (seenX.add(i.name), true)))
-      .map((i) => ({ i, fits: el && exoticPart(manifest, i.hash).some((p) => p.text.toLowerCase().includes(el)) ? 1 : 0 }))
-      .sort((a, b) => b.fits - a.fits)
-      .slice(0, 3)
-      .map(({ i }) => ({ hash: i.hash, name: i.name, icon: i.icon, label: `Exotic · ${i.location === 'vault' ? 'in your vault' : 'you own it'}` }));
-    findings.push({ level: 'improve', title: 'No exotic armor equipped', detail: `You can wear one exotic armor piece, and it is usually what a build is built around. ${owned.length ? `Some you own${el ? `, ones that mention ${ELEMENT_LABEL[subElement!]} first` : ''}:` : 'You don\'t own one for this class yet.'}`, tiles: owned.length ? owned : undefined });
+    const { picks, sure, ownsAny } = fittingExotics();
+    const exoticText = picks.length && !sure
+      ? `You can wear one exotic armor piece, and it is usually what a build is built around. None you own clearly stands out for this setup, but ${picks.length > 1 ? 'these don\'t' : 'this one doesn\'t'} need anything you're missing${keepsSets ? ` and won't break your ${keepsSets} set bonus` : ''}.`
+      : picks.length
+      ? `You can wear one exotic armor piece, and it is usually what a build is built around. ${picks.length > 1 ? 'These are ones' : 'This is one'} you own that ${picks.length > 1 ? 'work' : 'works'} with what you have on${keepsSets ? `, without breaking your ${keepsSets} set bonus` : ''}. We matched them from Bungie's perk text, so read the perk before you swap.`
+      : `You can wear one exotic armor piece, and it is usually what a build is built around. ${ownsAny ? 'The ones you own need something this setup doesn\'t have, or would break a set bonus.' : 'You don\'t own one for this class yet.'}`;
+    // One pick, not two separate lines: the exotic and the artifact have to work with the same things.
+    const swapArt = !!best?.score && (!artDef || (!!mine && best.hash !== mine.hash && best.score >= mine.score + 2));
+    findings.push({
+      level: 'improve',
+      rank: RANK.core,
+      title: !artDef ? 'No exotic armor and no artifact equipped' : 'No exotic armor equipped',
+      detail: `${exoticText} ${swapArt ? `Pair it with the ${best.name} artifact. ${fitText(best)}${artDef ? ` It suits this setup better than ${artDef.name}.` : ''}` : artDef ? `Your ${artDef.name} artifact can stay.` : 'Then pick the artifact whose "Works best with" list matches your subclass and weapons.'}`,
+      tiles: picks.length || swapArt ? [...picks, ...(swapArt ? [artTile(best)] : [])] : undefined,
+    });
+  } else if (!artDef) {
+    findings.push({ level: 'improve', rank: RANK.core, title: 'No artifact equipped', detail: `Artifacts add perks on top of your build. ${best?.score ? `${best.name} suits this setup best. ${fitText(best)}` : 'Pick the one whose "Works best with" list matches your subclass and weapons.'}`, tiles: best?.score ? [artTile(best)] : undefined });
+  } else if (best && mine && best.hash !== mine.hash && best.score >= mine.score + 2) {
+    findings.push({ level: 'improve', rank: RANK.core, title: `${best.name} fits this setup better than ${artDef.name}`, detail: `${fitText(best)} ${mine.matches.length ? `${artDef.name} only fits your ${mine.matches.join(', ')}.` : `${artDef.name} doesn't match your subclass or weapons.`} All 7 are open to everyone. Each one keeps its own perks on this character, so pick its perks once, then save it in an in-game loadout (DIM loadouts don't swap artifacts).`, tiles: [artTile(best)] });
   }
-  if (!artDef) {
-    findings.push({ level: 'improve', title: 'No artifact equipped', detail: `Artifacts add perks on top of your build. ${best?.score ? `${best.name} suits this setup best. ${fitText(best)}` : 'Pick the one whose "Works best with" list matches your subclass and weapons.'}`, tiles: best?.score ? [artTile(best)] : undefined });
-  } else {
-    if (best && mine && best.hash !== mine.hash && best.score >= mine.score + 2) {
-      findings.push({ level: 'improve', title: `${best.name} fits this setup better than ${artDef.name}`, detail: `${fitText(best)} ${mine.matches.length ? `${artDef.name} only fits your ${mine.matches.join(', ')}.` : `${artDef.name} doesn't match your subclass or weapons.`} All 7 are open to everyone. Each one keeps its own perks on this character, so pick its perks once, then save it in an in-game loadout (DIM loadouts don't swap artifacts).`, tiles: [artTile(best)] });
-    }
+  if (artDef) {
     if (art!.emptySlots > 0) {
-      findings.push({ level: 'info', title: `${art!.emptySlots} artifact perk slot${art!.emptySlots > 1 ? 's are' : ' is'} empty`, detail: `Open ${artDef.name} and fill ${art!.emptySlots > 1 ? 'them' : 'it'}. Fill the first tier (2 perks) to open the second (3 perks), and the second to open the third (2 perks). A later slot can also take a perk from an earlier tier, and it still counts.` });
+      findings.push({ level: 'info', rank: RANK.core, title: `${art!.emptySlots} artifact perk slot${art!.emptySlots > 1 ? 's are' : ' is'} empty`, detail: `Open ${artDef.name} and fill ${art!.emptySlots > 1 ? 'them' : 'it'}. Fill the first tier (2 perks) to open the second (3 perks), and the second to open the third (2 perks). A later slot can also take a perk from an earlier tier, and it still counts.` });
     }
     for (const h of art!.perks) {
       const why = brokenReason(manifest, h);
-      if (why) findings.push({ level: 'fix', title: `Swap out ${manifest.items[h].name}`, detail: `${why} Pick another perk from ${artDef.name} in its place.`, tiles: [tileOf(manifest, h, 'Artifact perk')] });
+      if (why) findings.push({ level: 'fix', rank: RANK.wasted, title: `Swap out ${manifest.items[h].name}`, detail: `${why} Pick another perk from ${artDef.name} in its place.`, tiles: [tileOf(manifest, h, 'Artifact perk')] });
     }
   }
 
   if (!findings.some((f) => f.level !== 'info')) {
     const unsure = synergy.missing.some((m) => m.users.some(isChosen));
     findings.unshift(unsure
-      ? { level: 'info', title: 'No clear problems found', detail: 'Something below might be missing what it needs, but that isn\'t confirmed yet. See how your setup fits together further down.' }
-      : { level: 'info', title: 'No problems found', detail: 'Everything you have equipped has something to work with. See how it fits together below.' });
+      ? { level: 'info', rank: 0, title: 'No clear problems found', detail: 'Something below might be missing what it needs, but that isn\'t confirmed yet. See how your setup fits together further down.' }
+      : { level: 'info', rank: 0, title: 'No problems found', detail: 'Everything you have equipped has something to work with. See how it fits together below.' });
   }
   const order = { fix: 0, improve: 1, info: 2 };
-  findings.sort((a, b) => order[a.level] - order[b.level]);
+  findings.sort((a, b) => order[a.level] - order[b.level] || a.rank - b.rank);
 
   return {
     character: { id, className: char.className, light: char.light },
@@ -569,7 +646,7 @@ export function checkup(inv: Inventory, manifest: Manifest, characterId?: string
     stats,
     fontBonus,
     synergy,
-    findings,
+    findings: findings.map(({ rank: _rank, ...f }) => f),
     champions,
     compendium: { home: COMPENDIUM_HOME, mechanics: compendiumLink('Game Mechanics') },
   };

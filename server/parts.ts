@@ -1,5 +1,5 @@
 import type { Element, Manifest } from './manifest.js';
-import type { Context, Part } from './synergy.js';
+import { weaponType, type Context, type Part } from './synergy.js';
 
 /**
  * Turns plugs and items into synergy "parts", and links each kind to the matching tab of the
@@ -80,14 +80,24 @@ export function plugPart(manifest: Manifest, hash: number, kindOverride?: string
   return { key: String(hash), hash, name: d.name, icon: d.icon, kind, text: d.effect, count: 1, link: tab && compendiumLink(tab) };
 }
 
-/** The exotic perk of an exotic armor piece or weapon, named after the item. */
-export function exoticPart(manifest: Manifest, itemHash: number): Part[] {
+/**
+ * The perks an exotic really has. An exotic class item rolls two Spirits, and Bungie's item record only
+ * lists two sample ones, so those come from the sockets of the player's own copy. No sockets: none shown.
+ */
+export function exoticPerks(manifest: Manifest, itemHash: number, sockets?: (number | null | undefined)[]): number[] {
+  const isSpirit = (h: number) => /^Spirit of /.test(manifest.items[h]?.name ?? '');
+  const list = manifest.items[itemHash]?.intrinsics ?? [];
+  return list.some(isSpirit) ? (sockets ?? []).filter((h): h is number => !!h && isSpirit(h)) : list;
+}
+
+/** The exotic perk of an exotic armor piece or weapon, named after the item. `sockets`: see exoticPerks. */
+export function exoticPart(manifest: Manifest, itemHash: number, sockets?: (number | null | undefined)[]): Part[] {
   const item = manifest.items[itemHash];
   if (!item?.intrinsics?.length) return [];
   const isWeapon = item.itemType === 3;
   const isClassItem = /class item|cloak|bond|mark/i.test(item.typeName);
   const tab: CompendiumTab = isWeapon ? 'Exotic Weapons' : isClassItem ? 'Exotic Class' : 'Exotic Armors';
-  return item.intrinsics.flatMap((h) => {
+  return exoticPerks(manifest, itemHash, sockets).flatMap((h) => {
     const d = manifest.items[h];
     if (!d?.effect) return [];
     return [{
@@ -153,6 +163,7 @@ export function elementContext(manifest: Manifest, grenadeHash: number | undefin
   return {
     grenade: g ? { name: g.name, element: g.element, transcendence: tg && tElements.length ? { name: tg.name, elements: tElements } : undefined } : undefined,
     weapons: weapons && weapons.length === weaponHashes!.length ? weapons : undefined,
+    weaponTypes: weaponHashes?.map((h) => weaponType(manifest.items[h]?.typeName ?? '')),
     grenadeStems: grenadeStems(manifest),
     abilities: [...new Set((subclassPlugs ?? []).map((h) => manifest.items[h]?.element).filter((e): e is Element => !!e))],
     superElement: (subclassPlugs ?? []).map((h) => manifest.items[h]).find((d) => /\.supers$/.test(d?.plugCategory ?? ''))?.element,
