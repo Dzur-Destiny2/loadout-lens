@@ -98,12 +98,14 @@ export function parseShareId(link: string): string | null {
 export async function fetchBuild(link: string, manifest: Manifest): Promise<Build> {
   const shareId = parseShareId(link);
   if (!shareId) throw new Error('That does not look like a dim.gg link. It should look like https://dim.gg/abc1234/Build-Name');
-  if (!env.dimApiKey) throw new Error('DIM_API_KEY is blank in .env, so DIM links cannot be read.');
 
+  // Temporary: DIM lets any app read a shared build without a key, so a site without DIM_API_KEY can still open links.
+  // When the key is set it is sent as before. If DIM starts asking for one, the 401/403 message below says so.
   const res = await fetch(`https://api.destinyitemmanager.com/loadout_share?shareId=${encodeURIComponent(shareId)}`, {
-    headers: { 'X-API-Key': env.dimApiKey },
+    headers: env.dimApiKey ? { 'X-API-Key': env.dimApiKey } : {},
   });
   if (res.status === 404) throw new Error(`DIM has no shared build with the id "${shareId}". Check the link.`);
+  if (res.status === 401 || res.status === 403) throw new Error('DIM is not letting this site read shared builds right now. Your link is probably fine.');
   if (!res.ok) throw new Error(`DIM's API refused the request (HTTP ${res.status}).`);
   const body = (await res.json()) as { loadout: any; shareUrl?: string };
   const l = body.loadout;
