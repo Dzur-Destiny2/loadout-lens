@@ -87,7 +87,7 @@ h2 { font-size: 20px; margin: 0 0 16px; }
 
 .characters {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 14px;
 }
 
@@ -191,10 +191,10 @@ table.grid { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .sets { margin: 0 0 12px; padding-left: 18px; font-size: 13.5px; }
 .sets li { margin-bottom: 4px; }
 
-.mod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+.mod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 14px; }
 .mod-slot .item { margin-bottom: 6px; font-size: 13.5px; }
 .mod-slot h4 { margin-top: 0; }
-.perk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; font-size: 13.5px; }
+.perk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 8px; font-size: 13.5px; }
 
 /* ---------- Apply ---------- */
 .plan { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 8px; }
@@ -234,7 +234,7 @@ button.button:disabled { opacity: 0.5; cursor: default; }
 .where::before { content: '📍 '; }
 ul.plain { margin: 0; padding-left: 20px; line-height: 1.7; }
 
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; margin-top: 12px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 10px; margin-top: 12px; }
 .tile { display: flex; gap: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
 .tile.is-done { opacity: 0.6; }
 .tile-pic { position: relative; flex: none; }
@@ -269,7 +269,7 @@ ul.plain { margin: 0; padding-left: 20px; line-height: 1.7; }
 .subclass-head { display: flex; gap: 12px; align-items: center; }
 .subclass-head .icon { width: 56px; height: 56px; }
 
-.weapon-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.weapon-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 12px; }
 .weapon-card { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #12161c; }
 .weapon-card .icon { width: 56px; height: 56px; }
 .standin { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
@@ -326,7 +326,7 @@ a.part-chip:hover { border-color: var(--accent); }
 .loop-parts { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .loop-back { font-size: 20px; color: var(--accent); }
 .loop p { margin: 8px 0 0; color: #c9ced6; }
-.feeds { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.feeds { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 10px; }
 .feed { border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: #12161c; }
 .feed-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
 .feed-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); min-width: 58px; }
@@ -340,19 +340,20 @@ a.part-chip:hover { border-color: var(--accent); }
 .finding-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .finding-head .badge { margin-top: 0; }
 .finding p { margin: 6px 0 0; }
-.champs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.champs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 10px; }
 .champ { border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
 .champ.ok { border-color: #3e6b48; }
 .champ-head { margin-bottom: 4px; }
 .tiles.one-col { grid-template-columns: 1fr; }
 
 /* ---------- Damage boosts and element warnings ---------- */
-.dmg-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.dmg-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 10px; }
 .dmg-group { border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: #12161c; }
 .dmg-group.none { opacity: 0.65; }
 .dmg-group .badge { margin-left: 8px; }
 .element-warn { border: 1px solid #6b5a2a; background: #1d1a10; border-radius: 10px; padding: 4px 12px 10px; margin: 10px 0; }
 .element-warn .feed-row { margin-top: 8px; }
+.gap p { margin: 4px 0 0; }
 
 /* ---------- Credits footer ---------- */
 .credits { max-width: 980px; margin: 40px auto 24px; padding: 0 20px; color: var(--muted); font-size: 12.5px; }

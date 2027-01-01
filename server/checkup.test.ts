@@ -7,7 +7,8 @@ import type { Element, ItemDef, Manifest } from './manifest.js';
 import type { Inventory, Stats } from './profile.js';
 
 for (const k of ['BUNGIE_API_KEY', 'BUNGIE_CLIENT_ID', 'BUNGIE_CLIENT_SECRET']) process.env[k] ||= 'not-used-by-this-check';
-const { checkup } = await import('./checkup.js');
+const { checkup, buildSynergy } = await import('./checkup.js');
+const { findGaps } = await import('./gaps.js');
 const { exoticPerks } = await import('./parts.js');
 const { exoticInfo } = await import('./exotics.js');
 const { BUCKET } = await import('./manifest.js');
@@ -134,5 +135,46 @@ assert.ok(!chill.synergy.parts.some((p) => p.name === 'Creeping Chill'));
 
 // ---------- 8 and 9. "Doing nothing" lines for weapon types (more in interactions.test.ts)
 assert.match(find(look({ perks: [CLEAR] }), /Weakened Clear does nothing/)!.detail, /needs a Grenade Launcher, and you have none equipped/);
+
+// ---------- Follow a build: where your version falls short of the linked build
+const LOOP_HELM = exotic('Test Loop Helm', BUCKET.helmet, 'Collecting an Orb of Power grants grenade energy.');
+const VOID_MOD = mod('head', 'Test Void Mod', 1, 'Rapid Void weapon final blows create an Orb of Power.');
+const SOLAR_BOW = gun('Solar Bow', BUCKET.energy, 'Combat Bow', 'solar');
+const setHash = 77;
+(manifest.sets as Record<number, unknown>)[setHash] = { name: 'Test Armor', items: [], perks: [{ count: 2, name: 'Two Up', description: 'Class ability final blows grant melee energy.' }, { count: 4, name: 'Four Up', description: 'Melee final blows grant class ability energy.' }] };
+const inSlot = (slot: string, hash: number, over = {}) => ({ slot, hash, name: items[hash].name, icon: '/i.png', isExotic: items[hash].tier === 'Exotic', ...over });
+const link = (exoticItem: object) => ({
+  className: 'Hunter', classType: 1, mods: [FIREPOWER, VOID_MOD].map((hash) => ({ hash })), artifactPerks: [],
+  weapons: [inSlot('kinetic', GUNS[0]), inSlot('energy', GUNS[1]), inSlot('power', GUNS[2])], armor: [exoticItem, inSlot('arms', plain.arms, { setHash })],
+  subclass: { hash: HUNTER, name: 'Prismatic Hunter', plugs: [ARC_SUPER, ARCBOLT, DOMINANCE].map((hash, socketIndex) => ({ hash, socketIndex, name: items[hash].name, icon: '/p.png', kind: '' })) },
+}) as unknown as Parameters<typeof findGaps>[0];
+const need = { [setHash]: 4 };
+const full: Parameters<typeof findGaps>[4] = { character: true, weapons: [{ missing: false }, { missing: false }, { missing: false }], exoticCopies: [[]], setPieces: { [setHash]: 4 }, subclassFound: true, locked: [] };
+const loopBuild = link(inSlot('helmet', LOOP_HELM));
+const linked = buildSynergy(loopBuild, manifest, need);
+const short = (over: Partial<typeof full>, b = loopBuild) => findGaps(b, manifest, b === loopBuild ? linked : buildSynergy(b, manifest, need), need, { ...full, ...over });
+
+assert.deepEqual(short({}), [], 'you can match all of it, so nothing is listed');
+const noHelm = short({ exoticCopies: [] });
+assert.deepEqual(noHelm.map((g) => g.name), ['Test Loop Helm']);
+assert.ok(noHelm[0].stops.some((x) => x.loop.includes('grenade') && x.loop.length === 2 && !x.also.length), 'and the loop it keeps going is named');
+// Two parts that can do the same step: one missing stops nothing, both missing do.
+const SAME = plug('Test Same Step', 'hunter.prism.fragments', 'Collecting an Orb of Power grants grenade energy.');
+const twoWays = link(inSlot('helmet', LOOP_HELM));
+twoWays.subclass!.plugs.push({ hash: SAME, socketIndex: 3, name: 'Test Same Step', icon: '/p.png', kind: '' });
+assert.ok(short({ exoticCopies: [] }, twoWays).every((g) => !g.stops.length));
+assert.deepEqual(short({ exoticCopies: [], locked: [SAME] }, twoWays).map((g) => g.stops.map((x) => x.also)), [[['Test Same Step']], []]);
+const twoPieces = short({ setPieces: { [setHash]: 2 } });
+assert.match(twoPieces[0].text, /wears 2 of the 4 pieces, so you don't get Four Up\.$/, 'the two-piece bonus still counts');
+assert.match(short({ setPieces: {} })[0].text, /wears none of the 4 pieces, so you don't get Two Up and Four Up\./);
+assert.deepEqual(short({ locked: [DOMINANCE] }).map((g) => [g.name, g.text]), [['Facet of Dominance', 'Not unlocked yet.']]);
+const standIn = short({ weapons: [{ missing: false }, { missing: true, note: 'Stand-in: your Solar Bow.', standIn: SOLAR_BOW }, { missing: false }] });
+assert.deepEqual(standIn.map((g) => g.name), ['Bow', 'Test Void Mod'], 'a Solar stand-in switches off the Void mod');
+assert.match(standIn[1].text, /none of your weapons are Void/);
+assert.deepEqual(short({ weapons: [{ missing: false }, { missing: true }, { missing: false }] }).map((g) => g.name), ['Bow'], 'no stand-in: no guess about the rest');
+const cloakBuild = link(inSlot('classItem', CLOAK, { plugs: [SPIRITS[0], SPIRITS[1]] }));
+assert.deepEqual(short({ exoticCopies: [[SPIRITS[2], SPIRITS[3]], [SPIRITS[0], SPIRITS[1]]] }, cloakBuild), [], 'one of your copies has both Spirits');
+assert.match(short({ exoticCopies: [[SPIRITS[0], SPIRITS[3]]] }, cloakBuild)[0].text, /^Yours doesn't have Spirit of the Liar\.$/);
+assert.deepEqual(short({ character: false }).map((g) => g.name), ['Hunter']);
 
 console.log('checkup: suggestions checked on a made-up account');
