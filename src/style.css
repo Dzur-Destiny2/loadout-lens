@@ -4,7 +4,9 @@
   --line: #2a303b;
   --text: #e8eaee;
   --muted: #8b93a1;
-  --accent: #d9b45a;
+  --accent: #5ad1ff; /* buttons, links, labels: the same blue as the how-to clips */
+  --on-accent: #06131f; /* text on the accent */
+  --gold: #d9b45a; /* Power level and exotics only */
   color-scheme: dark;
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
@@ -69,7 +71,7 @@ h2 { font-size: 20px; margin: 0 0 16px; }
   margin-top: 8px;
   padding: 10px 18px;
   background: var(--accent);
-  color: #1a1408;
+  color: var(--on-accent);
   font-weight: 600;
   border-radius: 8px;
   text-decoration: none;
@@ -108,7 +110,7 @@ h2 { font-size: 20px; margin: 0 0 16px; }
   position: absolute;
   top: 14px;
   right: 16px;
-  color: var(--accent);
+  color: var(--gold);
   font-weight: 600;
 }
 
@@ -227,7 +229,7 @@ button.button:disabled { opacity: 0.5; cursor: default; }
 .step-head h3 { margin: 2px 0 2px; font-size: 19px; }
 .step-num {
   flex: none; width: 34px; height: 34px; border-radius: 50%;
-  background: var(--accent); color: #1a1408; font-weight: 700;
+  background: var(--accent); color: var(--on-accent); font-weight: 700;
   display: grid; place-items: center; font-size: 16px;
 }
 .where { margin: 0; color: var(--muted); font-size: 13.5px; }
@@ -305,7 +307,7 @@ details.advanced > summary {
   color: var(--muted); font-weight: 600; cursor: pointer; font-size: 15px;
 }
 .mode-tabs .mode-tab { min-width: 184px; text-align: center; }
-.mode-tab.active { background: var(--accent); color: #1a1408; border-color: var(--accent); }
+.mode-tab.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .char-pick .mode-tab { font-size: 13px; padding: 6px 14px; }
 
 /* ---------- Synergy ---------- */
@@ -374,6 +376,7 @@ a.part-chip:hover { border-color: var(--accent); }
 .exotic-info { margin-top: 0.6rem; display: grid; gap: 0.5rem; }
 .exotic-perk { border-left: 3px solid #cfb53b; padding: 0.4rem 0.6rem; background: rgba(207, 181, 59, 0.06); border-radius: 4px; }
 .exotic-perk p { margin: 0.35rem 0 0; }
+.exotic-perk .tile-label { color: var(--gold); }
 .exotic-perk .badge { margin-left: 0.4rem; }
 
 /* Font mod bonus (only while you have Armor Charge) */
