@@ -13,7 +13,7 @@ import { BungieError } from './bungie.js';
 const DIR = path.join(DATA_DIR, '.manifest');
 const SLIM_FILE = path.join(DIR, 'slim.json');
 /** Bump when the slim format changes, so old copies are rebuilt. */
-const SLIM_FORMAT = 13;
+const SLIM_FORMAT = 14;
 
 export type Element = 'kinetic' | 'arc' | 'solar' | 'void' | 'stasis' | 'strand';
 export const ELEMENTS: Element[] = ['kinetic', 'arc', 'solar', 'void', 'stasis', 'strand'];
@@ -77,6 +77,13 @@ export interface ItemDef {
   plugSets?: number[];
   /** Armor mods whose extra copies do nothing ("Equipping additional copies of this mod provides no benefit"). */
   noStack?: boolean;
+  /** Armor mods: Bungie's own line on whether extra copies add up. */
+  copies?: string;
+  /**
+   * The cheap copy of an armor mod that only worked with an old seasonal artifact ("Must Be Selected in
+   * the Seasonal Artifact"). It can't be equipped any more, so it is never suggested and its cost is not used.
+   */
+  oldArtifact?: boolean;
   /** Large in-game picture (weapons, armor). */
   screenshot?: string;
   /** Weapons: default damage type. Grenades, melees, Supers and aspects: their element (Prismatic ones take the element of their home subclass). */
@@ -201,6 +208,12 @@ async function buildSlim(version: string, paths: Record<string, string>): Promis
     if (src && name && (d.itemType === 2 || d.itemType === 3) && !sourceByName.has(name)) sourceByName.set(name, src);
   }
 
+  const copiesOf = (d: any): string | undefined => {
+    if (!/^enhancements\.v2_/.test(d.plug?.plugCategoryIdentifier ?? '')) return undefined;
+    const lines = (d.tooltipNotifications ?? []).flatMap((t: any) => String(t.displayString ?? '').split(/(?<=\.)\s+/));
+    return [...new Set(lines.filter((l: string) => /\bcop(?:y|ies)\b/i.test(l)))].join(' ') || undefined;
+  };
+
   const items: Record<number, ItemDef> = {};
   for (const d of Object.values<any>(rawItems)) {
     const stats: Partial<Record<StatKey, number>> = {};
@@ -232,6 +245,8 @@ async function buildSlim(version: string, paths: Record<string, string>): Promis
       element: d.itemType === 3 ? DAMAGE_TYPE[d.defaultDamageType] : d.itemType === 16 && d.talentGrid?.hudDamageType !== 1 ? DAMAGE_TYPE[d.talentGrid?.hudDamageType] : undefined,
       plugSets: d.itemType === 16 && d.sockets ? d.sockets.socketEntries.map((e: any) => e.reusablePlugSetHash || 0) : undefined,
       noStack: (d.tooltipNotifications ?? []).some((t: any) => /provides no benefit/i.test(t.displayString ?? '')) || undefined,
+      copies: copiesOf(d),
+      oldArtifact: (d.plug?.insertionRules ?? []).some((r: any) => /Selected in the Seasonal Artifact/i.test(r.failureMessage ?? '')) || undefined,
       screenshot: (d.itemType === 2 || d.itemType === 3) && d.screenshot ? `https://www.bungie.net${d.screenshot}` : undefined,
       source:
         d.itemType === 2 || d.itemType === 3 || d.itemType === 24 || d.itemType === 22 || d.itemType === 21 || d.itemType === 14

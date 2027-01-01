@@ -15,7 +15,7 @@ interface PieceRow { upgradeLevel: number;
 }
 interface Result { totals: Record<StatKey, number>; baseTotals: Record<StatKey, number>; moves: number; setsMet: boolean; combosChecked: number; pieceRows: PieceRow[] }
 interface HowToGet { source?: string; dbUrl: string; guideUrl: string }
-interface Tile { hash: number; name: string; icon: string; effect?: string; energy?: number; done: boolean; label?: string; replaces?: string; link?: string; insight?: string[] }
+interface Tile { hash: number; name: string; icon: string; effect?: string; energy?: number; done: boolean; label?: string; replaces?: string; link?: string; insight?: string[]; copies?: string }
 interface SynPart { key: string; hash: number; name: string; icon: string; kind: string; count: number; link?: string; uses: string[]; makes: string[]; fromSuper?: boolean }
 interface Synergy {
   parts: SynPart[];
@@ -28,8 +28,9 @@ interface Synergy {
   damage: { id: 'empower' | 'debuff' | 'surge'; label: string; help: string; parts: string[] }[];
   superActive?: { part: string; text: string }[];
   pairs?: { part: string; with: string[]; have: string[] }[];
+  notes?: { part: string; text: string }[];
 }
-interface TileLite { hash: number; name: string; icon: string; effect?: string; label?: string; energy?: number; link?: string; insight?: string[] }
+interface TileLite { hash: number; name: string; icon: string; effect?: string; label?: string; energy?: number; link?: string; insight?: string[]; copies?: string }
 interface ArtifactFit { hash: number; name: string; icon: string; elements: string[]; weapons: string[]; score: number; matches: string[] }
 interface Checkup {
   character: { id: string; className: string; light: number };
@@ -60,8 +61,10 @@ interface Guide {
   artifactInfo: { pick?: ArtifactFit; fromCreator: boolean; ranked: ArtifactFit[]; broken: string[] };
   statInfo?: Record<StatKey, { name: string; description: string; icon: string }>;
 }
+interface Gap { name: string; icon: string; text: string; stops: { loop: string[]; also: string[] }[] }
 interface Comparison {
   synergy: Synergy;
+  gaps: Gap[];
   guide: Guide;
   build: { shareId: string; name: string; url: string; className: string };
   character?: { id: string; className: string; light: number };
@@ -246,6 +249,8 @@ async function runCompare(refresh = false): Promise<void> {
 // ---------- Comparison ----------
 function renderComparison(c: Comparison): void {
   currentTargets = c.targets;
+  selectedResult = 0;
+  applyOut.replaceChildren();
   const refresh = h('button', { className: 'link' }, 'Re-read my gear');
   refresh.addEventListener('click', () => runCompare(true));
 
@@ -255,13 +260,14 @@ function renderComparison(c: Comparison): void {
         h('h2', {}, c.build.name),
         h('div', { className: 'muted' },
           `${c.build.className} build · `,
-          'build by its creator, ', h('a', { href: c.build.url, target: '_blank', rel: 'noopener' }, 'see the original on dim.gg'),
+          h('a', { href: c.build.url, target: '_blank', rel: 'noopener' }, 'see it on dim.gg'),
           c.character ? ` · comparing against your ${c.character.className}` : ` · you have no ${c.build.className}`,
         ),
       ),
       refresh,
     ),
-    ...([renderApplyCard(c), renderSynergy(c.synergy, 'Why this build works', 'How the pieces of this build feed each other. Learn this and the build plays itself.'), renderGuide(c)].filter(Boolean) as Node[]),
+    renderSynergy(c.synergy, 'Why the build you linked works', 'How the pieces of this build feed each other. Learn this and the build plays itself.', c.gaps),
+    renderGuide(c),
     h('details', { className: 'advanced' },
       h('summary', {}, 'Advanced: stat targets, other armor options and full lists'),
       ...([
@@ -346,7 +352,7 @@ function renderTargets(c: Comparison) {
   return h('div', { className: 'targets-box' },
     h('h4', {}, 'Stat targets'),
     h('p', { className: 'muted small' }, c.targetsInferred
-      ? "Guessed from the creator's stat and tuning mods (DIM links don't include stat targets). Higher rows always win over lower ones."
+      ? "Guessed from the linked build's stat and tuning mods (DIM links don't include stat targets). Higher rows always win over lower ones."
       : 'Your targets. Higher rows always win over lower ones.'),
     rows,
     rerun,
@@ -422,7 +428,7 @@ function renderArmor(c: Comparison) {
       h('div', {}, a.results.length ? tabs : null, a.results.length ? body : h('p', { className: 'warn' }, 'No armor combination found.')),
       renderTargets(c),
     ),
-    c.creatorStatMods.length ? h('p', { className: 'muted small' }, `For reference, the creator used: ${c.creatorStatMods.join(', ')}. The optimizer picks its own for your pieces.`) : null,
+    c.creatorStatMods.length ? h('p', { className: 'muted small' }, `For reference, the linked build uses: ${c.creatorStatMods.join(', ')}. The optimizer picks its own for your pieces.`) : null,
   );
   if (a.results.length) show(0);
   return out;
@@ -502,7 +508,8 @@ function kwChip(s: Synergy, id: string) {
   return h('span', { className: 'kw-chip', title: k?.help ?? '' }, k?.label ?? id);
 }
 
-function renderSynergy(s: Synergy, title: string, intro: string) {
+/** `gaps`: only for a linked build. What works comes first, then what the player's version can't match. */
+function renderSynergy(s: Synergy, title: string, intro: string, gaps?: Gap[]) {
   const part = (key: string) => s.parts.find((p) => p.key === key);
   const names = (keys: string[]) => keys.map((k) => part(k)?.name ?? k).join(' and ');
   const used = new Set([...s.loops.flatMap((l) => l.steps.flatMap((st) => [st.from, st.to])), ...s.keywords.map((k) => k.id)]);
@@ -546,20 +553,34 @@ function renderSynergy(s: Synergy, title: string, intro: string) {
         d.parts.length ? h('div', { className: 'feed-row' }, ...d.parts.map((k) => partChip(part(k)))) : h('p', { className: 'small' }, 'None in this setup.'),
       ))),
   );
+  const shortfall = gaps && h('div', {},
+    h('h3', {}, 'Where your version falls short'),
+    gaps.length
+      ? h('div', { className: 'element-warn' }, ...gaps.map((g) => h('div', { className: 'gap' },
+          h('div', { className: 'feed-row' }, h('span', { className: 'part-chip' }, g.icon ? h('img', { src: g.icon, alt: '', loading: 'lazy' }) : null, g.name), h('span', { className: 'small' }, g.text)),
+          ...g.stops.map(({ loop, also }) => h('p', { className: 'small muted' }, `${also.length ? `With ${also.join(' and ')} missing too` : 'Without it'}, this loop stops: ${[...loop, loop[0]].map((id) => s.labels[id]?.label ?? id).join(' → ')}.`)))))
+      : h('p', { className: 'small ok-text' }, '✓ You have every weapon, armor piece and ability this build asks for.'));
   const offs = s.inactive.length
     ? h('div', { className: 'element-warn' },
-        h('h3', {}, '⚠ Does not fit the grenade, weapons or Super'),
+        h('h3', {}, gaps ? '⚠ Does not fit, even in the linked build' : '⚠ Does not fit the grenade, weapons or Super'),
+        gaps ? h('p', { className: 'small muted' }, 'This is not about your gear. You can swap these for something that fits.') : null,
         ...s.inactive.map((i) => h('div', { className: 'feed-row' }, partChip(part(i.part)), h('span', { className: 'small' }, i.reason))))
     : null;
 
   return h('section', { className: 'card synergy' },
     h('h2', {}, title),
     h('p', { className: 'muted' }, intro),
-    offs,
+    gaps ? null : offs,
     s.loops.length
       ? h('div', {}, h('h3', {}, 'The engine'), h('p', { className: 'small muted' }, 'These loops keep themselves going: each step pays for the next.'), ...loops)
       : h('p', { className: 'small muted' }, 'No self-feeding loop found. The pieces still work, but each one needs its own trigger.'),
+    shortfall,
+    gaps ? offs : null,
     feeds.length ? h('div', {}, h('h3', {}, 'What feeds what'), h('div', { className: 'feeds' }, ...feeds)) : null,
+    s.notes?.length
+      ? h('div', {}, h('h3', {}, 'Worth knowing'),
+          ...s.notes.map((x) => h('div', { className: 'feed-row' }, partChip(part(x.part)), h('span', { className: 'small' }, x.text))))
+      : null,
     s.superActive?.length
       ? h('div', {}, h('h3', {}, 'While your Super is active'),
           h('p', { className: 'small muted' }, 'These only last while your Super is up, so they are not part of the loops above.'),
@@ -782,6 +803,7 @@ function tileEl(t: Tile) {
       t.label ? h('div', { className: 'tile-label' }, t.label) : null,
       h('div', { className: 'tile-name' }, t.name),
       t.effect ? h('div', { className: 'tile-effect', title: cleanText(t.effect) }, cleanText(t.effect)) : null,
+      t.copies ? h('div', { className: 'tile-copies' }, h('strong', {}, 'More than one: '), t.copies) : null,
       t.insight?.length ? insightEl(t.insight) : null,
       t.link ? h('a', { className: 'tile-link', href: t.link, target: '_blank', rel: 'noopener', title: 'Exact numbers in the Destiny Data Compendium' }, 'Numbers ↗') : null,
       t.done ? h('div', { className: 'tile-status ok' }, 'Already set') : t.replaces ? h('div', { className: 'tile-status' }, `Replaces: ${t.replaces}`) : null,
@@ -935,7 +957,7 @@ function renderGuide(c: Comparison) {
       h('ul', { className: 'plain' },
         h('li', {}, `Log in on your ${cls}.`),
         h('li', {}, 'Go to orbit or the Tower. You cannot change some gear in the middle of an activity.'),
-        h('li', {}, 'Items marked "In your Vault" can be pulled from the Vault in the Tower, or use "Preview changes" above and Loadout Lens will move and equip everything for you.'),
+        h('li', {}, 'Items marked "In your Vault" can be pulled from the Vault in the Tower, or use "Preview changes", just above the armor step, and Loadout Lens will move and equip everything for you.'),
       ),
     ),
 
@@ -966,6 +988,8 @@ function renderGuide(c: Comparison) {
       )),
     ),
 
+    renderApplyCard(c),
+
     stepEl(++step, 'Armor and mods', 'Character screen → select each armor slot to equip the piece → then inspect the piece to add its mods',
       h('p', { className: 'small' }, 'Equip each piece, then open it and fill its mod sockets with the mods shown. The number on a mod is its energy cost. Mods marked ✓ are already on.'),
       glossaryItem('What are tuning, stat mods, energy and set bonuses?', 'Stat mods add points to one stat (+10, or +5 for a "Minor" mod). Tuning is a small socket on Tier 5 armor that moves 5 points from one stat into another. Each piece has limited energy, and every mod costs some. Set bonuses are extra perks you get from wearing 2 or 4 pieces of the same armor set.'),
@@ -977,7 +1001,7 @@ function renderGuide(c: Comparison) {
     g.artifactInfo.pick ? stepEl(++step, 'Artifact', 'Character screen → Artifact slot → pick the artifact, then its perks',
       artifactCard(g.artifactInfo.pick),
       h('p', { className: 'small' }, g.artifactInfo.fromCreator
-        ? `The creator uses ${g.artifactInfo.pick.name}.`
+        ? `The linked build uses ${g.artifactInfo.pick.name}.`
         : `This build doesn't name an artifact. ${g.artifactInfo.pick.name} fits it best${g.artifactInfo.pick.matches.length ? `: it works with your ${g.artifactInfo.pick.matches.join(', ')}` : ''}.`,
         ' All 7 artifacts are open to everyone.'),
       h('p', { className: 'small' }, ARTIFACT_TIERS),
@@ -989,7 +1013,7 @@ function renderGuide(c: Comparison) {
     ) : null,
 
     stepEl(++step, 'Check your stats', 'Character screen → your stats are shown next to your character',
-      h('p', { className: 'small' }, `With all of the above in place, and every armor piece fully upgraded, your stats should look like this. ${c.targetsInferred ? 'The targets (white marks) were worked out from the creator\'s mods, because DIM links do not include them.' : 'The white marks are your targets.'}`),
+      h('p', { className: 'small' }, `With all of the above in place, and every armor piece fully upgraded, your stats should look like this. ${c.targetsInferred ? 'The targets (white marks) were worked out from the linked build\'s mods, because DIM links do not include them.' : 'The white marks are your targets.'}`),
       statsBox,
     ),
 
@@ -1005,10 +1029,9 @@ function renderApplyCard(c: Comparison) {
   if (!c.character || !c.armor.results.length) return null;
   const btn = h('button', { className: 'button', type: 'button' }, 'Preview changes');
   btn.addEventListener('click', () => previewPlan(btn));
-  selectedResult = 0;
-  applyOut.replaceChildren();
   return section(`Apply to your ${c.character.className}`,
-    h('p', { className: 'muted' }, 'Loadout Lens can move, equip and slot mods for you. You will see every change first, and nothing happens until you press Apply. It uses the armor option selected below (Best by default).'),
+    h('p', {}, 'Want to see each piece? Scroll down. Otherwise, preview the changes here.'),
+    h('p', { className: 'small muted' }, 'Loadout Lens can move, equip and slot mods for you. You will see every change first, and nothing happens until you press Apply. It uses the Best armor option unless you pick another one under Advanced, at the end.'),
     btn,
     applyOut,
   );
@@ -1028,8 +1051,7 @@ async function previewPlan(btn: HTMLButtonElement) {
     if (!res.ok || plan.error) throw new Error(plan.error ?? `HTTP ${res.status}`);
     renderPlan(plan as Plan);
   } catch (e) {
-    showError(e instanceof Error ? e.message : String(e));
-    applyOut.replaceChildren();
+    applyOut.replaceChildren(h('p', { className: 'warn' }, e instanceof Error ? e.message : String(e)));
   } finally {
     btn.disabled = false;
   }
@@ -1080,6 +1102,7 @@ function renderPlan(plan: Plan) {
     stepIds.forEach((id) => { const st = status.get(id)!; st.textContent = 'waiting'; st.className = 'step-status pending'; });
     let ok = 0;
     let failed = 0;
+    let trouble = '';
     try {
       const res = await fetch('/api/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ planId: plan.id, stepIds }) });
       if (!res.ok || !res.body) {
@@ -1099,16 +1122,16 @@ function renderPlan(plan: Plan) {
           buf = buf.slice(nl + 1);
           if (!line.trim()) continue;
           const r = JSON.parse(line) as { id: string; ok: boolean; message?: string };
-          if (r.id === 'fatal') { showError(r.message ?? 'Apply failed.'); continue; }
+          if (r.id === 'fatal') { trouble = r.message ?? 'Apply failed.'; continue; }
           const st = status.get(r.id);
           r.ok ? ok++ : failed++;
           if (st) { st.textContent = r.ok ? 'done' : `failed: ${r.message}`; st.className = `step-status ${r.ok ? 'ok' : 'bad'}`; }
         }
       }
     } catch (e) {
-      showError(e instanceof Error ? e.message : String(e));
+      trouble = e instanceof Error ? e.message : String(e);
     }
-    const summary = h('p', { className: failed ? 'warn' : '' }, `Finished: ${ok} done${failed ? `, ${failed} failed (see red lines above)` : ''}.`);
+    const summary = h('p', { className: failed || trouble ? 'warn' : '' }, trouble ? `${trouble} ` : '', `Finished: ${ok} done${failed ? `, ${failed} failed (see red lines above)` : ''}.`);
     const again = h('button', { className: 'button', type: 'button' }, 'Re-read my gear and compare again');
     again.addEventListener('click', () => runCompare(true));
     applyOut.querySelector('.plan-actions')!.replaceChildren(summary, again);

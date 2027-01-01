@@ -44,6 +44,8 @@ export interface BuildItem {
   icon: string;
   isExotic: boolean;
   setHash?: number;
+  /** Perks the build link picks for this item, such as an exotic class item's Spirits. Most links don't say. */
+  plugs?: number[];
 }
 
 export interface BuildPlug {
@@ -96,12 +98,13 @@ export function parseShareId(link: string): string | null {
 export async function fetchBuild(link: string, manifest: Manifest): Promise<Build> {
   const shareId = parseShareId(link);
   if (!shareId) throw new Error('That does not look like a dim.gg link. It should look like https://dim.gg/abc1234/Build-Name');
-  if (!env.dimApiKey) throw new Error('DIM_API_KEY is blank in .env, so DIM links cannot be read.');
+  if (!env.dimApiKey) throw new Error('DIM_API_KEY is not set, so DIM links cannot be read.');
 
   const res = await fetch(`https://api.destinyitemmanager.com/loadout_share?shareId=${encodeURIComponent(shareId)}`, {
     headers: { 'X-API-Key': env.dimApiKey },
   });
   if (res.status === 404) throw new Error(`DIM has no shared build with the id "${shareId}". Check the link.`);
+  if (res.status === 401 || res.status === 403) throw new Error('DIM is not letting this site read shared builds right now. Your link is probably fine.');
   if (!res.ok) throw new Error(`DIM's API refused the request (HTTP ${res.status}).`);
   const body = (await res.json()) as { loadout: any; shareUrl?: string };
   const l = body.loadout;
@@ -117,7 +120,8 @@ export async function fetchBuild(link: string, manifest: Manifest): Promise<Buil
     const def = manifest.items[e.hash];
     if (!def) continue;
     const slot = SLOT_BY_BUCKET[def.bucket];
-    const item = { hash: e.hash, name: def.name, icon: def.icon, isExotic: def.tier === 'Exotic', setHash: def.setHash };
+    const plugs = Object.values<number>(e.socketOverrides ?? {});
+    const item = { hash: e.hash, name: def.name, icon: def.icon, isExotic: def.tier === 'Exotic', setHash: def.setHash, ...(plugs.length ? { plugs } : {}) };
     if (slot && WEAPON_SLOTS.includes(slot)) weapons.push({ slot, ...item });
     else if (slot && ARMOR_SLOTS.includes(slot)) armor.push({ slot, ...item });
     else if (def.bucket === ARTIFACT_BUCKET) {
