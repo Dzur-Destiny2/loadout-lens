@@ -5,6 +5,7 @@ import type { ArmorPiece, Inventory, OwnedItem } from './profile.js';
 import { buildGuide, type Guide } from './guide.js';
 import { buildSynergy } from './checkup.js';
 import type { Synergy } from './synergy.js';
+import { findGaps, type Gap } from './gaps.js';
 
 export type Status = 'done' | 'change' | 'missing';
 
@@ -56,6 +57,8 @@ export interface ChecklistStep {
 export interface Comparison {
   /** Why the build works: its loops and what feeds what. */
   synergy: Synergy;
+  /** What the player's closest version can't match. */
+  gaps: Gap[];
   build: Build;
   character?: { id: string; className: string; light: number };
   targets: Targets;
@@ -141,7 +144,7 @@ export function compare(build: Build, inv: Inventory, manifest: Manifest, target
     if (best) {
       row.yours = { name: best.name, where: whereLabel(best, inv, characterId), tier: best.gearTier, instanceId: best.instanceId };
       row.status = best.location === characterId && best.equipped ? 'done' : 'change';
-      if (copies.length > 1) row.note = `You have ${copies.length} copies; picked the ${best.gearTier ? `Tier ${best.gearTier}` : 'best'} one. Check its perks against the creator's roll.`;
+      if (copies.length > 1) row.note = `You have ${copies.length} copies; picked the ${best.gearTier ? `Tier ${best.gearTier}` : 'best'} one. Check its perks against the original build.`;
     } else {
       row.howToGet = howToGet(w.hash, manifest);
       const typeName = manifest.items[w.hash]?.typeName ?? '';
@@ -199,7 +202,8 @@ export function compare(build: Build, inv: Inventory, manifest: Manifest, target
       howToGet: have < need && sourced ? howToGet(sourced, manifest, `${s?.name} armor`) : undefined,
     };
   });
-  const exoticOwned = exoticPiece ? classArmor.filter((p) => p.name === exoticPiece.name).length : 0;
+  const exoticCopies = exoticPiece ? classArmor.filter((p) => p.name === exoticPiece.name) : [];
+  const exoticOwned = exoticCopies.length;
 
   let note: string | undefined;
   let results: OptimizeResult[] = [];
@@ -220,7 +224,7 @@ export function compare(build: Build, inv: Inventory, manifest: Manifest, target
     targets,
   });
   if (results.length && !results[0].setsMet && sets.length) {
-    note = (note ? note + ' ' : '') + "You don't own enough pieces for the creator's set bonuses, so these results ignore sets.";
+    note = (note ? note + ' ' : '') + "You don't own enough pieces for the linked build's set bonuses, so these results ignore sets.";
   }
 
   const pieceRow = (pp: OptimizeResult['pieces'][number]): PieceRow => ({
@@ -358,8 +362,22 @@ export function compare(build: Build, inv: Inventory, manifest: Manifest, target
     return item ? whereLabel(item, inv, characterId) : '';
   });
 
+  const synergy = buildSynergy(build, manifest, setRequirements);
+  const setPieces: Record<number, number> = {};
+  for (const { piece } of best?.pieces ?? []) if (piece.setHash && !piece.isExotic) setPieces[piece.setHash] = (setPieces[piece.setHash] ?? 0) + 1;
+  const gaps = findGaps(build, manifest, synergy, setRequirements, {
+    character: !!char,
+    weapons: weapons.map((w) => ({ missing: w.status === 'missing', note: w.note, standIn: inv.items.find((i) => i.instanceId && i.instanceId === w.standIn?.instanceId)?.hash })),
+    exoticCopies: exoticCopies.map((p) => p.sockets.map((s) => s.plugHash).filter((h): h is number => !!h)),
+    setPieces: best ? setPieces : undefined,
+    subclassFound: !!yourSub,
+    // Only when Bungie lists choices for that socket and no socket of yours has this one.
+    locked: plugs.filter((p) => yourSub?.available[p.socketIndex]?.length && !Object.values(yourSub.available).some((a) => a.includes(p.hash))).map((p) => p.hash),
+  });
+
   return {
-    synergy: buildSynergy(build, manifest, setRequirements),
+    synergy,
+    gaps,
     guide,
     build,
     character: char ? { id: char.id, className: char.className, light: char.light } : undefined,

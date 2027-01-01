@@ -1,5 +1,5 @@
 /**
- * Checks how the app asks DIM for a shared build: with a key, without one, and when DIM says no.
+ * Checks how the app asks DIM for a shared build: always with our key, and what the page says when DIM refuses.
  * Runs with `npm run check` (and so in CI). It never contacts DIM: `fetch` is replaced below.
  */
 import assert from 'node:assert/strict';
@@ -24,15 +24,15 @@ async function ask(key: string, status = 200) {
   return fetchBuild(LINK, manifest);
 }
 
-assert.equal((await ask('')).name, 'Test Build', 'a site without a DIM key can still open a link');
+assert.equal((await ask('made-up-key')).name, 'Test Build');
 assert.match(sent!.url, /loadout_share\?shareId=abc1234$/);
-assert.ok(!('X-API-Key' in sent!.headers), 'no key set, so no key is sent, not even a blank one');
+assert.equal(sent!.headers['X-API-Key'], 'made-up-key', 'every request carries the key');
 
-await ask('made-up-key');
-assert.equal(sent!.headers['X-API-Key'], 'made-up-key', 'a key that is set is still used');
+await assert.rejects(ask(''), /DIM_API_KEY is not set/);
+assert.equal(sent, undefined, 'no key set, so DIM is not asked at all');
 
-for (const status of [401, 403]) await assert.rejects(ask('', status), /not letting this site read shared builds/);
-await assert.rejects(ask('', 404), /no shared build with the id "abc1234"/);
-await assert.rejects(ask('', 500), /HTTP 500/);
+for (const status of [401, 403]) await assert.rejects(ask('made-up-key', status), /not letting this site read shared builds/);
+await assert.rejects(ask('made-up-key', 404), /no shared build with the id "abc1234"/);
+await assert.rejects(ask('made-up-key', 500), /HTTP 500/);
 
-console.log('dim: shared builds open with or without a key');
+console.log('dim: shared builds are always asked for with the key');

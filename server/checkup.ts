@@ -104,9 +104,9 @@ function modCatalog(manifest: Manifest): CatalogMod[] {
 
 const modTile = (m: CatalogMod): TileLite => ({ hash: m.hash, name: m.name, icon: m.icon, effect: m.effect, energy: m.energy, label: `${SLOT_LABEL[m.slot]}${m.forAllies ? ' · only helps in a fireteam' : ''}`, link: compendiumLink('Armor Mods'), insight: insightFor(m.hash), copies: m.copies });
 
-// ---------- Parts for a DIM build (used by the build guide's "Why this build works")
+// ---------- Parts for a DIM build (used by "Why the build you linked works")
 
-export function buildSynergy(build: Build, manifest: Manifest, setRequirements: Record<number, number>): Synergy {
+export function buildSynergy(build: Build, manifest: Manifest, setRequirements: Record<number, number>, whose: 'mine' | 'build' = 'build'): Synergy {
   // Perks that are broken in game do nothing, so they aren't part of how the build works.
   const parts: Part[] = [];
   for (const p of build.subclass?.plugs ?? []) {
@@ -129,7 +129,7 @@ export function buildSynergy(build: Build, manifest: Manifest, setRequirements: 
   const plugs = (build.subclass?.plugs ?? []).map((p) => p.hash);
   // Weapon elements only count when the build lists a weapon for every slot.
   const weapons = build.weapons.length >= 3 ? build.weapons.map((w) => w.hash) : undefined;
-  return analyze(parts, { ...elementContext(manifest, grenadeOf(manifest, plugs), weapons, plugs), whose: 'build' });
+  return analyze(parts, { ...elementContext(manifest, grenadeOf(manifest, plugs), weapons, plugs), whose });
 }
 
 // ---------- Checkup for a character's current setup
